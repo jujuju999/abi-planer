@@ -1,0 +1,99 @@
+// Sicherung: Export als JSON und Import mit Zusammenführen per id (reine Funktionen, ohne DOM).
+// Beim Import gewinnt je id der neuere Stand nach `updated`; Einstellungen werden nur übernommen,
+// wenn auf diesem Gerät noch die Standardwerte stehen (z. B. neues iPhone).
+
+import { DEFAULT_SETTINGS, mergeSettings, validateEntry, validateSettings } from './db.js';
+
+export const BACKUP_FORMAT = 'abi-planer-backup';
+export const BACKUP_VERSION = 1;
+
+// Nur diese Felder kommen aus einer Datei in die Datenbank (Datenmodell aus CLAUDE.md).
+const ENTRY_FIELDS = Object.freeze(['id', 'date', 'title', 'subject', 'kind', 'time', 'dur', 'prio', 'done', 'note', 'created', 'updated']);
+const SETTINGS_FIELDS = Object.freeze(Object.keys(DEFAULT_SETTINGS));
+
+/** @returns {{ format: string, version: number, exported: string, settings: object, entries: object[] }} */
+export function createBackup({ entries, settings, now }) {
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exported: now.toISOString(), settings, entries };
+}
+
+export const backupFileName = (today) => `abi-planer-${today}.json`;
+
+const pick = (source, fields) => Object.fromEntries(fields.filter((key) => key in source).map((key) => [key, source[key]]));
+const timestamp = (value) => (Number.isFinite(value) ? value : 0);
+
+/** Eintrag aus der Datei säubern; null, wenn er ungültig ist. */
+function cleanEntry(raw) {
+  if (raw === null || typeof raw !== 'object') return null;
+  const entry = { ...pick(raw, ENTRY_FIELDS), created: timestamp(raw.created), updated: timestamp(raw.updated) };
+  return validateEntry(entry).length === 0 ? entry : null;
+}
+
+function cleanSettings(raw) {
+  if (raw === null || typeof raw !== 'object') return null;
+  const settings = mergeSettings(pick(raw, SETTINGS_FIELDS));
+  return validateSettings(settings).length === 0 ? settings : null;
+}
+
+function readJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('Die Datei ist kein gültiges JSON.');
+  }
+}
+
+/**
+ * Liest eine Sicherung. Wirft bei fremden oder kaputten Dateien eine deutsche Fehlermeldung.
+ * @returns {{ entries: object[], settings: object | null, invalid: number }}
+ */
+export function parseBackup(text) {
+  const data = readJson(text);
+  if (data?.format !== BACKUP_FORMAT || !Array.isArray(data.entries)) throw new Error('Das ist keine Sicherung vom Abi-Planer.');
+  if (data.version > BACKUP_VERSION) throw new Error('Diese Sicherung stammt aus einer neueren Version des Abi-Planers.');
+  const cleaned = data.entries.map(cleanEntry);
+  const entries = cleaned.filter(Boolean);
+  return { entries, settings: cleanSettings(data.settings), invalid: cleaned.length - entries.length };
+}
+
+/** Je id nur der neueste Stand aus der Datei. */
+function newestById(entries) {
+  return entries.reduce((map, entry) => {
+    const known = map.get(entry.id);
+    return known && known.updated >= entry.updated ? map : new Map(map).set(entry.id, entry);
+  }, new Map());
+}
+
+/**
+ * Zusammenführen per id: Neues kommt dazu, ein neuerer Stand (updated) ersetzt den alten.
+ * @returns {{ toWrite: object[], added: number, updated: number, unchanged: number }}
+ */
+export function mergeEntries(local, incoming) {
+  const localById = new Map(local.map((entry) => [entry.id, entry]));
+  const candidates = [...newestById(incoming).values()];
+  const isNew = (entry) => !localById.has(entry.id);
+  const isNewer = (entry) => !isNew(entry) && entry.updated > localById.get(entry.id).updated;
+  const toWrite = candidates.filter((entry) => isNew(entry) || isNewer(entry));
+  const added = toWrite.filter(isNew).length;
+  return { toWrite, added, updated: toWrite.length - added, unchanged: candidates.length - toWrite.length };
+}
+
+const sameSettings = (a, b) => JSON.stringify(mergeSettings(a)) === JSON.stringify(mergeSettings(b));
+
+/** Einstellungen aus der Datei nur übernehmen, wenn hier noch nichts angepasst wurde und sie gültig sind. */
+export function adoptSettings(local, incoming) {
+  if (!incoming || validateSettings(mergeSettings(incoming)).length > 0) return false;
+  return sameSettings(local, DEFAULT_SETTINGS) && !sameSettings(incoming, DEFAULT_SETTINGS);
+}
+
+/** Kurze Zeilen für das Ergebnis-Fenster nach dem Import. */
+export function importSummary({ added, updated, unchanged, invalid, settingsAdopted }) {
+  const total = added + updated + unchanged;
+  const head = total === 0 ? 'Die Sicherung enthält keine Einträge.'
+    : added + updated === 0 ? `Alles war schon auf dem neuesten Stand (${unchanged} ${unchanged === 1 ? 'Eintrag' : 'Einträge'}).`
+      : `Neu: ${added} · Aktualisiert: ${updated} · Schon aktuell: ${unchanged}`;
+  return [
+    head,
+    invalid > 0 ? `Übersprungen, weil ungültig: ${invalid}` : null,
+    settingsAdopted ? 'Einstellungen übernommen (Abi-Datum, Stunden, Fächer).' : null,
+  ].filter(Boolean);
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Abi-Planer: schlichter Kalender. Inhalt im inneren Kreis (r 205), damit er auch als "maskable" passt. -->
+  <rect width="512" height="512" fill="#ffffff"/>
+  <rect x="116" y="140" width="280" height="252" rx="34" fill="#ffffff" stroke="#1c1d20" stroke-width="22"/>
+  <path d="M116 206 V174 a34 34 0 0 1 34 -34 H362 a34 34 0 0 1 34 34 V206 Z" fill="#1c1d20" stroke="#1c1d20" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M196 108 V168 M316 108 V168" stroke="#1c1d20" stroke-width="22" stroke-linecap="round"/>
+  <g fill="#c9c6bf">
+    <rect x="160" y="248" width="36" height="36" rx="8"/>
+    <rect x="238" y="248" width="36" height="36" rx="8"/>
+    <rect x="316" y="248" width="36" height="36" rx="8"/>
+    <rect x="160" y="318" width="36" height="36" rx="8"/>
+    <rect x="316" y="318" width="36" height="36" rx="8"/>
+  </g>
+  <rect x="238" y="318" width="36" height="36" rx="8" fill="#1c1d20"/>
+</svg>

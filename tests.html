@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Abi-Planer – Tests</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    .tests { max-width: 820px; margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-6); }
+    .tests h2 { font-size: var(--text-lg); margin: var(--space-6) 0 var(--space-2); }
+    .summary { font-weight: 600; margin: var(--space-3) 0 0; }
+    .meta { color: var(--ink-soft); font-size: var(--text-sm); margin: var(--space-1) 0 0; }
+    .result { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
+    .result-head { display: flex; gap: var(--space-3); align-items: baseline; }
+    .status { flex: none; width: 4.5em; font-weight: 600; letter-spacing: 0.02em; }
+    .fail .status, .fail pre { color: var(--accent); }
+    .group { color: var(--ink-soft); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .input { font-family: var(--font-head); font-size: var(--text-md); }
+    .entries { list-style: none; margin: var(--space-2) 0 0 calc(4.5em + var(--space-3)); padding: 0; }
+    .entries li { padding: 2px 0; color: var(--ink-soft); }
+    .entries li strong { color: var(--ink); font-weight: 500; }
+    .result pre { margin: var(--space-2) 0 0 calc(4.5em + var(--space-3)); white-space: pre-wrap; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <main class="tests">
+    <h1>Tests</h1>
+    <p class="summary" id="summary">Läuft …</p>
+    <p class="meta">Bezugszeit der Schnelleingabe: Montag, 14.12.2026, 17:25 Uhr</p>
+
+    <h2>Schnelleingabe</h2>
+    <div id="parser-results"></div>
+
+    <h2>Hilfsfunktionen und Speicher</h2>
+    <div id="unit-results"></div>
+  </main>
+
+  <script type="module">
+    import * as parser from './parser.js';
+    import * as db from './db.js';
+    import * as calendar from './calendar.js';
+    import * as ui from './ui.js';
+    import * as backup from './backup.js';
+    import * as pwa from './pwa.js';
+
+    const NOW = new Date(2026, 11, 14, 17, 25);
+
+    // ---------- Schnelleingabe: Testfälle ----------
+    // `expect` listet pro erwartetem Eintrag nur die Felder, die geprüft werden.
+    // Die Anzahl der Einträge wird immer geprüft.
+    const CASES = [
+      // Vorgaben
+      { group: 'Vorgabe', input: 'Am Donnerstag muss ich auf jeden Fall Chemie Energetik lernen',
+        expect: [{ date: '2026-12-17', subject: 'chemie', kind: 'lernen', prio: true, title: 'Chemie Energetik lernen' }] },
+      { group: 'Vorgabe', input: 'morgen um 16 Uhr 2 Stunden Englisch Frankenstein wiederholen',
+        expect: [{ date: '2026-12-15', time: '16:00', dur: 120, subject: 'englisch', kind: 'lernen', title: 'Englisch Frankenstein wiederholen' }] },
+      { group: 'Vorgabe', input: '18.12. Informatik Kursarbeit',
+        expect: [{ date: '2026-12-18', subject: 'informatik', kind: 'klausur', title: 'Informatik Kursarbeit' }] },
+      { group: 'Vorgabe', input: 'nächste Woche Mittwoch abends Kino',
+        expect: [{ date: '2026-12-23', time: '19:00', kind: 'belohnung', title: 'Kino' }] },
+      { group: 'Vorgabe', input: 'Übermorgen Deutsch Erörterung üben. Außerdem am Freitag Geo Klimazonen',
+        expect: [
+          { date: '2026-12-16', subject: 'deutsch', kind: 'lernen', title: 'Deutsch Erörterung üben' },
+          { date: '2026-12-18', subject: 'erdkunde', kind: 'aufgabe', title: 'Geo Klimazonen' },
+        ] },
+
+      // Datum
+      { group: 'Datum', input: 'heute Mathe Hausaufgaben',
+        expect: [{ date: '2026-12-14', subject: 'mathe', kind: 'aufgabe', title: 'Mathe Hausaufgaben' }] },
+      { group: 'Datum', input: 'Bio Referat',
+        expect: [{ date: '2026-12-14', subject: 'biologie', title: 'Bio Referat' }] },
+      { group: 'Datum', input: 'am Montag Arzt',
+        expect: [{ date: '2026-12-21', kind: 'termin', title: 'Arzt' }] },
+      { group: 'Datum', input: 'nächste Woche Bio Referat vorbereiten',
+        expect: [{ date: '2026-12-21', subject: 'biologie', title: 'Bio Referat vorbereiten' }] },
+      { group: 'Datum', input: 'nächste Woche Montag Gym',
+        expect: [{ date: '2026-12-21', kind: 'termin', title: 'Gym' }] },
+      { group: 'Datum', input: 'Mittwoch nächste Woche Arzt',
+        expect: [{ date: '2026-12-23', kind: 'termin', title: 'Arzt' }] },
+      { group: 'Datum', input: 'in 3 Tagen Sozi Präsentation',
+        expect: [{ date: '2026-12-17', subject: 'sozialkunde', title: 'Sozi Präsentation' }] },
+      { group: 'Datum', input: 'in 2 Wochen Geschichte Klausur',
+        expect: [{ date: '2026-12-28', subject: 'geschichte', kind: 'klausur', title: 'Geschichte Klausur' }] },
+      { group: 'Datum', input: '18.12.2026 Abiball Karten kaufen',
+        expect: [{ date: '2026-12-18', kind: 'aufgabe', title: 'Abiball Karten kaufen' }] },
+      { group: 'Datum', input: '18. Dezember Chemie Klausur',
+        expect: [{ date: '2026-12-18', subject: 'chemie', kind: 'klausur', title: 'Chemie Klausur' }] },
+      { group: 'Datum', input: 'am 20. Info Projekt abgeben',
+        expect: [{ date: '2026-12-20', subject: 'informatik', title: 'Info Projekt abgeben' }] },
+      { group: 'Datum', input: 'am Wochenende chillen',
+        expect: [{ date: '2026-12-19', kind: 'belohnung', title: 'Chillen' }] },
+      { group: 'Datum', input: 'am 10. Mathe Abgabe',
+        expect: [{ date: '2027-01-10', subject: 'mathe', title: 'Mathe Abgabe' }] },
+      { group: 'Datum', input: '10.12. Mathe Hausaufgabe',
+        expect: [{ date: '2027-12-10', title: 'Mathe Hausaufgabe' }] },
+      { group: 'Datum', input: '5. Januar Geschichte Referat',
+        expect: [{ date: '2027-01-05', subject: 'geschichte', title: 'Geschichte Referat' }] },
+
+      // Uhrzeit
+      { group: 'Uhrzeit', input: 'Mathe lernen um 15 Uhr',
+        expect: [{ date: '2026-12-14', time: '15:00', dur: 0, title: 'Mathe lernen' }] },
+      { group: 'Uhrzeit', input: 'morgen 15:30 Arzt',
+        expect: [{ date: '2026-12-15', time: '15:30', kind: 'termin', title: 'Arzt' }] },
+      { group: 'Uhrzeit', input: 'Freitag von 14 bis 16 Uhr Schicht',
+        expect: [{ date: '2026-12-18', time: '14:00', dur: 120, kind: 'termin', title: 'Schicht' }] },
+      { group: 'Uhrzeit', input: 'morgens Vokabeln lernen',
+        expect: [{ date: '2026-12-14', time: '08:00', kind: 'lernen', title: 'Vokabeln lernen' }] },
+      { group: 'Uhrzeit', input: 'nachmittags Gym',
+        expect: [{ time: '15:00', kind: 'termin', title: 'Gym' }] },
+      { group: 'Uhrzeit', input: 'heute abends zocken',
+        expect: [{ date: '2026-12-14', time: '19:00', kind: 'belohnung', title: 'Zocken' }] },
+      { group: 'Uhrzeit', input: 'morgen Abend Kino',
+        expect: [{ date: '2026-12-15', time: '19:00', kind: 'belohnung', title: 'Kino' }] },
+
+      // Dauer
+      { group: 'Dauer', input: '90 min Mathe üben',
+        expect: [{ dur: 90, subject: 'mathe', kind: 'lernen', title: 'Mathe üben' }] },
+      { group: 'Dauer', input: 'eine halbe Stunde Englisch Vokabeln wiederholen',
+        expect: [{ dur: 30, subject: 'englisch', title: 'Englisch Vokabeln wiederholen' }] },
+      { group: 'Dauer', input: 'anderthalb Stunden Chemie lernen',
+        expect: [{ dur: 90, subject: 'chemie', title: 'Chemie lernen' }] },
+      { group: 'Dauer', input: 'Kino für 2 Stunden',
+        expect: [{ dur: 120, kind: 'belohnung', title: 'Kino' }] },
+      { group: 'Dauer', input: 'ca. 2 Stunden Bio lernen',
+        expect: [{ dur: 120, subject: 'biologie', title: 'Bio lernen' }] },
+
+      // Wichtig
+      { group: 'Wichtig', input: 'unbedingt Deutsch Buch lesen',
+        expect: [{ prio: true, subject: 'deutsch', title: 'Deutsch Buch lesen' }] },
+      { group: 'Wichtig', input: 'Wichtig: Bio Klausur anmelden',
+        expect: [{ prio: true, kind: 'klausur', title: 'Bio Klausur anmelden' }] },
+      { group: 'Wichtig', input: 'dringend Arzt anrufen',
+        expect: [{ prio: true, kind: 'termin', title: 'Arzt anrufen' }] },
+      { group: 'Wichtig', input: 'Mathe lernen',
+        expect: [{ prio: false, title: 'Mathe lernen' }] },
+
+      // Art
+      { group: 'Art', input: 'Mathe Klausur lernen',
+        expect: [{ kind: 'lernen', subject: 'mathe' }] },
+      { group: 'Art', input: 'Abi Deutsch',
+        expect: [{ kind: 'klausur', subject: 'deutsch' }] },
+      { group: 'Art', input: 'Prüfung Englisch mündlich',
+        expect: [{ kind: 'klausur', subject: 'englisch' }] },
+      { group: 'Art', input: 'Wäsche waschen',
+        expect: [{ kind: 'aufgabe', subject: 'sonstiges', title: 'Wäsche waschen' }] },
+
+      // Mehrere Einträge und Titel
+      { group: 'Mehrere', input: 'Morgen Mathe üben und am Freitag Kino',
+        expect: [
+          { date: '2026-12-15', subject: 'mathe', kind: 'lernen', title: 'Mathe üben' },
+          { date: '2026-12-18', kind: 'belohnung', title: 'Kino' },
+        ] },
+      { group: 'Mehrere', input: 'Am Freitag Chemie lernen. Danach Kino',
+        expect: [
+          { date: '2026-12-18', title: 'Chemie lernen' },
+          { date: '2026-12-18', title: 'Kino' },
+        ] },
+      { group: 'Mehrere', input: 'Deutsch lesen. Bio Referat',
+        expect: [{ date: '2026-12-14' }, { date: '2026-12-14' }] },
+      { group: 'Titel', input: 'Ich muss noch bitte Mathe machen',
+        expect: [{ title: 'Mathe machen' }] },
+      { group: 'Titel', input: 'Mathe lernen.',
+        expect: [{ title: 'Mathe lernen' }] },
+      { group: 'Titel', input: '   ',
+        expect: [] },
+    ];
+
+    // ---------- Schnelleingabe: Ausführen ----------
+    function checkCase({ input, expect }) {
+      const actual = parser.parseEntries(input, NOW);
+      const problems = [];
+      if (actual.length !== expect.length) {
+        problems.push(`Anzahl: erwartet ${expect.length}, erhalten ${actual.length}`);
+      }
+      expect.forEach((fields, i) => {
+        Object.entries(fields).forEach(([key, value]) => {
+          const got = actual[i]?.[key];
+          if (got !== value) problems.push(`Eintrag ${i + 1}, ${key}: erwartet ${JSON.stringify(value)}, erhalten ${JSON.stringify(got)}`);
+        });
+      });
+      return { actual, problems };
+    }
+
+    function runCase(testCase) {
+      try {
+        return { ...testCase, ...checkCase(testCase) };
+      } catch (error) {
+        return { ...testCase, actual: [], problems: [`Absturz: ${error.message}`] };
+      }
+    }
+
+    function describeEntry(entry) {
+      const [y, m, d] = entry.date.split('-');
+      const parts = [
+        `${d}.${m}.${y}`,
+        entry.time || 'ohne Uhrzeit',
+        entry.dur ? `${entry.dur} min` : null,
+        entry.subject,
+        entry.kind,
+        entry.prio ? 'wichtig' : null,
+      ].filter(Boolean);
+      return parts.join(' · ');
+    }
+
+    function renderCase({ group, input, actual, problems }) {
+      const row = document.createElement('div');
+      row.className = problems.length ? 'result fail' : 'result';
+      const head = document.createElement('div');
+      head.className = 'result-head';
+      head.append(
+        Object.assign(document.createElement('span'), { className: 'status', textContent: problems.length ? 'FEHLER' : 'OK' }),
+        Object.assign(document.createElement('span'), { className: 'input', textContent: `„${input}“` }),
+        Object.assign(document.createElement('span'), { className: 'group', textContent: group }),
+      );
+      const list = document.createElement('ul');
+      list.className = 'entries';
+      list.append(...actual.map((entry) => {
+        const li = document.createElement('li');
+        li.append(Object.assign(document.createElement('strong'), { textContent: entry.title }), ` – ${describeEntry(entry)}`);
+        return li;
+      }));
+      row.append(head, list);
+      if (problems.length) row.append(Object.assign(document.createElement('pre'), { textContent: problems.join('\n') }));
+      return row;
+    }
+
+    // ---------- Hilfsfunktionen und Speicher ----------
+    const tests = [];
+    const test = (name, fn) => tests.push({ name, fn });
+
+    const assertEqual = (actual, expected, message = '') => {
+      const a = JSON.stringify(actual);
+      const e = JSON.stringify(expected);
+      if (a !== e) throw new Error(`${message}\nerwartet: ${e}\nerhalten: ${a}`);
+    };
+    const assertThrows = (fn, message = 'Fehler erwartet') => {
+      try { fn(); } catch { return; }
+      throw new Error(message);
+    };
+
+    const fakeStorage = () => {
+      const data = new Map();
+      return {
+        getItem: (k) => (data.has(k) ? data.get(k) : null),
+        setItem: (k, v) => data.set(k, String(v)),
+        removeItem: (k) => data.delete(k),
+      };
+    };
+
+    test('toISODate formatiert lokal mit führenden Nullen', () => {
+      assertEqual(parser.toISODate(new Date(2027, 2, 5)), '2027-03-05');
+    });
+    test('parseISODate lehnt unmögliche Daten ab', () => {
+      assertEqual(parser.parseISODate('2027-02-30'), null);
+      assertEqual(parser.parseISODate('27-3-1'), null);
+      assertEqual(parser.isISODate('2028-02-29'), true);
+    });
+    test('isTime akzeptiert nur HH:MM im 24-Stunden-Format', () => {
+      assertEqual(['08:00', '23:59', '00:00'].map(parser.isTime), [true, true, true]);
+      assertEqual(['8:00', '24:00', '12:60', ''].map(parser.isTime), [false, false, false, false]);
+    });
+    test('daysBetween zählt Kalendertage über die Zeitumstellung hinweg', () => {
+      assertEqual(parser.daysBetween('2027-03-27', '2027-03-29'), 2);
+      assertEqual(parser.daysBetween('2026-12-14', '2027-03-01'), 77);
+      assertEqual(parser.daysBetween('2027-03-02', '2027-03-01'), -1);
+    });
+    test('startOfWeek liefert den Montag', () => {
+      assertEqual(parser.startOfWeek('2026-12-20'), '2026-12-14'); // Sonntag
+      assertEqual(parser.startOfWeek('2026-12-14'), '2026-12-14'); // Montag
+    });
+    test('parseEntries liefert Einträge, die createEntry akzeptiert', () => {
+      const [fields] = parser.parseEntries('Am Donnerstag muss ich auf jeden Fall Chemie Energetik lernen', NOW);
+      const entry = db.createEntry(fields, 1000);
+      assertEqual([entry.date, entry.title, entry.done, entry.note], ['2026-12-17', 'Chemie Energetik lernen', false, '']);
+    });
+    test('createEntry setzt Standardwerte und Zeitstempel', () => {
+      const entry = db.createEntry({ date: '2027-01-10', title: 'Mathe Analysis' }, 1000);
+      assertEqual(
+        [entry.subject, entry.kind, entry.time, entry.dur, entry.prio, entry.done, entry.created, entry.updated],
+        ['sonstiges', 'aufgabe', '', 0, false, false, 1000, 1000],
+      );
+    });
+    test('createEntry lehnt ungültige Art, Uhrzeit und leeren Titel ab', () => {
+      assertThrows(() => db.createEntry({ date: '2027-01-10', title: 'x', kind: 'party' }));
+      assertThrows(() => db.createEntry({ date: '2027-01-10', title: 'x', time: '25:00' }));
+      assertThrows(() => db.createEntry({ date: '2027-01-10', title: '   ' }));
+    });
+    test('updateEntry gibt eine neue Kopie zurück und lässt das Original unverändert', () => {
+      const original = db.createEntry({ date: '2027-01-10', title: 'Vokabeln' }, 1000);
+      const changed = db.updateEntry(original, { done: true, id: 'fremd' }, 2000);
+      assertEqual([original.done, changed.done, changed.id === original.id, changed.updated], [false, true, true, 2000]);
+    });
+    test('Standardfächer: 10 Stück, keines rot', () => {
+      assertEqual(db.DEFAULT_SUBJECTS.length, 10);
+      assertEqual(db.DEFAULT_SUBJECTS.filter((s) => db.isReddish(s.color)).map((s) => s.name), []);
+    });
+    test('isReddish erkennt Rottöne, aber nicht Braun, Lila oder Grau', () => {
+      assertEqual(['#C0392B', '#E0525A', '#B3261E', '#FF0000'].map(db.isReddish), [true, true, true, true]);
+      assertEqual(['#8C8C8C', '#A0702A', '#7A4E7A', '#2F5D8C', '#3a1f1f'].map(db.isReddish), [false, false, false, false, false]);
+    });
+    test('validateSettings: Standard ist gültig, Fehler werden auf Deutsch gemeldet', () => {
+      assertEqual(db.validateSettings(db.DEFAULT_SETTINGS), []);
+      const broken = {
+        ...db.DEFAULT_SETTINGS,
+        abiDate: '2027-02-30',
+        dayStart: 22,
+        dayEnd: 7,
+        subjects: [{ id: 'mathe', name: '  ', color: '#4B4E9E' }, { id: 'chemie', name: 'Chemie', color: 'blau' }, { id: 'bio', name: 'Bio', color: '#C0392B' }],
+      };
+      assertEqual(db.validateSettings(broken), [
+        'Abi-Datum ist ungültig.',
+        'Die Tagesansicht muss vor ihrem Ende beginnen.',
+        'Ein Fach hat keinen Namen.',
+        'Chemie: Farbe ist ungültig.',
+        'Bio: Rot ist für Wichtiges reserviert, bitte eine andere Farbe wählen.',
+      ]);
+      assertEqual(db.validateSettings({ ...db.DEFAULT_SETTINGS, dayStart: 6.5, dayEnd: 25 }), ['Stunden müssen ganze Zahlen von 0 bis 24 sein.']);
+    });
+    test('updateSettings gibt eine geprüfte Kopie zurück und wirft bei Fehlern', () => {
+      const changed = db.updateSettings(db.DEFAULT_SETTINGS, { abiDate: '2027-04-12', dayStart: 8 });
+      assertEqual([changed.abiDate, changed.dayStart, changed.dayEnd, db.DEFAULT_SETTINGS.abiDate], ['2027-04-12', 8, 22, '2027-03-01']);
+      let message = '';
+      try { db.updateSettings(db.DEFAULT_SETTINGS, { abiDate: '2027-13-01' }); } catch (error) { message = error.message; }
+      assertEqual(message, 'Abi-Datum ist ungültig.');
+    });
+    test('LocalStore speichert, filtert nach Zeitraum und sortiert nach Datum/Uhrzeit', async () => {
+      const store = db.createLocalStore(fakeStorage());
+      const a = db.createEntry({ date: '2027-01-11', title: 'B', time: '10:00' });
+      const b = db.createEntry({ date: '2027-01-11', title: 'A', time: '08:00' });
+      const c = db.createEntry({ date: '2027-02-01', title: 'C' });
+      for (const e of [a, b, c]) await store.putEntry(e);
+      const january = await store.getEntries('2027-01-01', '2027-01-31');
+      assertEqual(january.map((e) => e.title), ['A', 'B']);
+      await store.deleteEntry(b.id);
+      assertEqual((await store.getEntries('2027-01-01', '2027-12-31')).map((e) => e.title), ['B', 'C']);
+    });
+    test('LocalStore liefert Standardeinstellungen, wenn nichts gespeichert ist', async () => {
+      const store = db.createLocalStore(fakeStorage());
+      const settings = await store.getSettings();
+      assertEqual([settings.abiDate, settings.dayStart, settings.dayEnd], ['2027-03-01', 7, 22]);
+    });
+
+    // ---------- db.js: IndexedDB (echte Datenbank, eigener Test-Name) ----------
+    const deleteDatabase = (name) => new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => resolve();
+    });
+
+    test('IndexedDB speichert, überschreibt, filtert, löscht und merkt sich Einstellungen', async () => {
+      const name = 'abi-planer-test';
+      await deleteDatabase(name);
+      const store = await db.openIdbStore(name);
+      try {
+        const a = db.createEntry({ date: '2027-01-11', title: 'B', time: '10:00' });
+        const b = db.createEntry({ date: '2027-01-11', title: 'A', time: '08:00' });
+        const c = db.createEntry({ date: '2027-02-01', title: 'C' });
+        for (const e of [a, b, c]) await store.putEntry(e);
+        await store.putEntry(db.updateEntry(a, { done: true }));
+        const january = await store.getEntries('2027-01-01', '2027-01-31');
+        assertEqual(january.map((e) => [e.title, e.done]), [['A', false], ['B', true]]);
+        await store.deleteEntry(b.id);
+        assertEqual((await store.getEntries('2027-01-01', '2027-12-31')).map((e) => e.title), ['B', 'C']);
+        await store.putSettings({ ...(await store.getSettings()), dayStart: 6 });
+        assertEqual((await store.getSettings()).dayStart, 6);
+      } finally {
+        store.close();
+        await deleteDatabase(name);
+      }
+    });
+
+    // ---------- calendar.js ----------
+    const sample = (fields) => ({
+      id: Math.random().toString(36).slice(2), date: '2026-12-14', title: 'x', subject: 'mathe',
+      kind: 'aufgabe', time: '', dur: 0, prio: false, done: false, note: '', created: 0, updated: 0, ...fields,
+    });
+
+    test('isoWeek zählt Kalenderwochen nach ISO 8601', () => {
+      assertEqual(['2026-12-14', '2026-12-31', '2027-01-03', '2027-01-04'].map(calendar.isoWeek), [51, 53, 53, 1]);
+    });
+    test('weekDays liefert Montag bis Sonntag', () => {
+      assertEqual(calendar.weekDays('2026-12-17'),
+        ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']);
+    });
+    test('monthGrid deckt den Monat in ganzen Wochen ab', () => {
+      const december = calendar.monthGrid('2026-12-14');
+      assertEqual([december.length, december[0][0], december[4][6]], [5, '2026-11-30', '2027-01-03']);
+      const february = calendar.monthGrid('2027-02-10');
+      assertEqual([february.length, february[0][0], february[3][6]], [4, '2027-02-01', '2027-02-28']);
+    });
+    test('shiftCursor blättert Tag, Woche und Monat (Monatsende wird begrenzt)', () => {
+      assertEqual(calendar.shiftCursor('day', '2026-12-31', 1), '2027-01-01');
+      assertEqual(calendar.shiftCursor('week', '2026-12-14', -1), '2026-12-07');
+      assertEqual(calendar.shiftCursor('month', '2027-01-31', 1), '2027-02-28');
+    });
+    test('rangeFor liefert den sichtbaren Zeitraum je Ansicht', () => {
+      assertEqual(calendar.rangeFor('day', '2026-12-17'), { from: '2026-12-17', to: '2026-12-17' });
+      assertEqual(calendar.rangeFor('week', '2026-12-17'), { from: '2026-12-14', to: '2026-12-20' });
+      assertEqual(calendar.rangeFor('month', '2026-12-17'), { from: '2026-11-30', to: '2027-01-03' });
+    });
+    test('groupByDate gruppiert Einträge nach Tag', () => {
+      const grouped = calendar.groupByDate([sample({ title: 'a' }), sample({ title: 'b', date: '2026-12-15' }), sample({ title: 'c' })]);
+      assertEqual(Object.fromEntries(Object.entries(grouped).map(([d, list]) => [d, list.map((e) => e.title)])),
+        { '2026-12-14': ['a', 'c'], '2026-12-15': ['b'] });
+    });
+    test('sortByTime: mit Uhrzeit aufsteigend, ohne Uhrzeit danach', () => {
+      const list = [sample({ title: 'ohne' }), sample({ title: 'spät', time: '18:00' }), sample({ title: 'früh', time: '08:30' })];
+      assertEqual(calendar.sortByTime(list).map((e) => e.title), ['früh', 'spät', 'ohne']);
+      assertEqual(list[0].title, 'ohne', 'Original darf nicht verändert werden');
+    });
+    test('layoutTimeline legt Überschneidungen nebeneinander', () => {
+      const a = sample({ title: 'A', time: '10:00', dur: 60 });
+      const b = sample({ title: 'B', time: '10:30', dur: 60 });
+      const c = sample({ title: 'C', time: '11:15', dur: 30 });
+      const d = sample({ title: 'D', time: '14:00', dur: 0 });
+      const layout = calendar.layoutTimeline([d, c, b, a]);
+      assertEqual(layout.map((l) => [l.entry.title, l.start, l.end, l.column, l.columns]), [
+        ['A', 600, 660, 0, 2], ['B', 630, 690, 1, 2], ['C', 675, 705, 0, 2], ['D', 840, 870, 0, 1],
+      ]);
+    });
+    test('isUrgent: wichtig oder Prüfung in weniger als 7 Tagen', () => {
+      const today = '2026-12-14';
+      assertEqual([
+        sample({ prio: true, date: '2027-02-01' }),
+        sample({ kind: 'klausur', date: '2026-12-20' }),
+        sample({ kind: 'klausur', date: '2026-12-21' }),
+        sample({ kind: 'klausur', date: '2026-12-13' }),
+        sample({ kind: 'termin', date: '2026-12-15' }),
+      ].map((e) => calendar.isUrgent(e, today)), [true, true, false, false, false]);
+    });
+    test('weekStats zählt Lernblöcke je Fach und Erledigtes', () => {
+      const subjects = [{ id: 'mathe', name: 'Mathe', color: '#4B4E9E' }, { id: 'chemie', name: 'Chemie', color: '#2E7F86' }];
+      const stats = calendar.weekStats([
+        sample({ kind: 'lernen', subject: 'chemie', dur: 45, done: true }),
+        sample({ kind: 'lernen', subject: 'mathe', dur: 60 }),
+        sample({ kind: 'lernen', subject: 'mathe', dur: 30, done: true }),
+        sample({ kind: 'termin', subject: 'mathe' }),
+      ], subjects);
+      assertEqual([stats.done, stats.total], [2, 4]);
+      assertEqual(stats.subjects.map((s) => [s.id, s.name, s.blocks, s.minutes, s.done]), [['mathe', 'Mathe', 2, 90, 1], ['chemie', 'Chemie', 1, 45, 1]]);
+    });
+    test('rewardSuggested: je 2 Lernblöcke eine Belohnung', () => {
+      const learn = () => sample({ kind: 'lernen' });
+      const reward = () => sample({ kind: 'belohnung' });
+      assertEqual([
+        [learn()], [learn(), learn()], [learn(), learn(), reward()], [learn(), learn(), learn(), learn(), reward()],
+      ].map(calendar.rewardSuggested), [false, true, false, true]);
+    });
+    test('nextFreeSlot: nach dem letzten Eintrag, nicht vor jetzt, auf 15 Minuten gerundet', () => {
+      const hours = { dayStart: 7, dayEnd: 22 };
+      assertEqual(calendar.nextFreeSlot([], hours), '07:00');
+      assertEqual(calendar.nextFreeSlot([sample({ time: '16:00', dur: 90 })], hours), '17:30');
+      assertEqual(calendar.nextFreeSlot([], { ...hours, nowMinutes: 17 * 60 + 25 }), '17:30');
+      assertEqual(calendar.nextFreeSlot([], { ...hours, nowMinutes: 21 * 60 + 50 }), '');
+    });
+    test('referenceDate: Tag = Tag, sonst frühestens heute', () => {
+      assertEqual(calendar.referenceDate('day', '2026-12-20', '2026-12-14'), '2026-12-20');
+      assertEqual(calendar.referenceDate('week', '2026-12-30', '2026-12-14'), '2026-12-28');
+      assertEqual(calendar.referenceDate('month', '2026-12-30', '2026-12-14'), '2026-12-14');
+    });
+
+    test('applyCardEdits: Änderungen pro Karte, entfernte Karten fallen weg, Original bleibt', () => {
+      const parsed = parser.parseEntries('morgen Mathe lernen. Freitag Kino', new Date(2026, 11, 14, 17, 25));
+      const cards = parser.applyCardEdits(parsed, { 0: { title: 'Analysis', prio: true } }, [1]);
+      assertEqual(cards.map((c) => [c.index, c.title, c.prio, c.date]), [[0, 'Analysis', true, '2026-12-15']]);
+      assertEqual(parsed[0].title, 'Mathe lernen');
+      assertEqual(parser.applyCardEdits(parsed, {}, []).length, 2);
+    });
+    test('savedSummary: Anzahl und Tag(e) für die Meldung nach dem Speichern', () => {
+      const e = (date) => ({ date });
+      assertEqual(ui.savedSummary([e('2026-12-17')]), '1 Eintrag – Do 17.12.');
+      assertEqual(ui.savedSummary([e('2026-12-17'), e('2026-12-17')]), '2 Einträge – Do 17.12.');
+      assertEqual(ui.savedSummary([e('2026-12-18'), e('2026-12-17')]), '2 Einträge – Do 17.12. und Fr 18.12.');
+      assertEqual(ui.savedSummary([e('2026-12-20'), e('2026-12-17'), e('2026-12-18')]), '3 Einträge – Do 17.12. bis So 20.12.');
+    });
+
+    test('validateSettings: leeres Abi-Datum ist erlaubt (dann Button "Abi-Datum eintragen")', () => {
+      assertEqual(db.validateSettings({ ...db.DEFAULT_SETTINGS, abiDate: '' }), []);
+    });
+    test('Countdown: Prüfung 18.12.2026 08:00, jetzt 14.12.2026 17:25 → "3 T · 14 Std · 35 Min"', () => {
+      const now = new Date(2026, 11, 14, 17, 25);
+      const exam = { date: '2026-12-18', time: '08:00', kind: 'klausur' };
+      assertEqual(calendar.examCountdown(exam, now), '3 T · 14 Std · 35 Min');
+      assertEqual(calendar.examCountdown({ ...exam, time: '' }, now), '3 T · 14 Std · 35 Min');
+    });
+    test('formatCountdown: führende Nullen weg, vorbei bei vergangenem Ziel', () => {
+      const target = new Date(2026, 11, 18, 8, 0);
+      assertEqual(calendar.formatCountdown(target, new Date(2026, 11, 5, 3, 30)), '13 T · 4 Std · 30 Min');
+      assertEqual(calendar.formatCountdown(target, new Date(2026, 11, 18, 5, 30)), '2 Std · 30 Min');
+      assertEqual(calendar.formatCountdown(target, new Date(2026, 11, 18, 7, 15, 30)), '44 Min');
+      assertEqual(calendar.formatCountdown(target, new Date(2026, 11, 18, 7, 59, 30)), '0 Min');
+      assertEqual(calendar.formatCountdown(target, new Date(2026, 11, 18, 8, 0)), 'vorbei');
+    });
+    test('dateTimeOf: ohne Uhrzeit gilt 08:00', () => {
+      assertEqual(calendar.dateTimeOf('2026-12-18', '').getTime(), new Date(2026, 11, 18, 8, 0).getTime());
+      assertEqual(calendar.dateTimeOf('2026-12-18', '13:45').getTime(), new Date(2026, 11, 18, 13, 45).getTime());
+    });
+    test('splitExams: nur Klausuren, kommende aufsteigend, vergangene absteigend', () => {
+      const now = new Date(2026, 11, 14, 9, 0);
+      const exam = (title, date, time = '') => ({ title, date, time, kind: 'klausur' });
+      const entries = [
+        exam('Chemie', '2027-01-12'), exam('Info', '2026-12-18', '08:00'), exam('Heute früh', '2026-12-14'),
+        exam('Heute später', '2026-12-14', '11:00'), exam('Alt', '2026-11-02'), { title: 'Lernen', date: '2026-12-15', time: '', kind: 'lernen' },
+      ];
+      const { upcoming, past } = calendar.splitExams(entries, now);
+      assertEqual(upcoming.map((e) => e.title), ['Heute später', 'Info', 'Chemie']);
+      assertEqual(past.map((e) => e.title), ['Heute früh', 'Alt']);
+    });
+
+    test('weeksLabel: KW eines Zeitraums für die Druck-Kopfzeile', () => {
+      assertEqual(calendar.weeksLabel('2026-12-14', '2026-12-20'), 'KW 51');
+      assertEqual(calendar.weeksLabel('2026-11-30', '2027-01-03'), 'KW 49–53');
+      assertEqual(calendar.weeksLabel('2026-12-28', '2027-01-31'), 'KW 53–4');
+    });
+    test('daysUntilLabel: "noch X Tage", heute, morgen-Singular, vorbei', () => {
+      assertEqual(calendar.daysUntilLabel('2026-12-14', '2026-12-18'), 'noch 4 Tage');
+      assertEqual(calendar.daysUntilLabel('2026-12-14', '2026-12-15'), 'noch 1 Tag');
+      assertEqual(calendar.daysUntilLabel('2026-12-14', '2026-12-14'), 'heute');
+      assertEqual(calendar.daysUntilLabel('2026-12-14', '2026-12-01'), 'vorbei');
+    });
+    test('limitList: passt alles, wird nichts gekürzt; sonst Platz für "+n"', () => {
+      const list = ['a', 'b', 'c', 'd', 'e'];
+      assertEqual(calendar.limitList(list, 5), { shown: list, hidden: 0 });
+      assertEqual(calendar.limitList(list, 4), { shown: ['a', 'b', 'c'], hidden: 2 });
+      assertEqual(calendar.limitList([], 3), { shown: [], hidden: 0 });
+      assertEqual(list.length, 5);
+    });
+
+    // ---------- backup.js: Export / Import ----------
+    const entryAt = (fields, updated) => ({ ...db.createEntry({ date: '2027-01-11', title: 'X', ...fields }, updated), id: fields.id ?? 'e1' });
+
+    test('createBackup: Format, Version, Zeitpunkt, Einstellungen und Einträge', () => {
+      const entry = entryAt({ id: 'a' }, 100);
+      const data = backup.createBackup({ entries: [entry], settings: db.DEFAULT_SETTINGS, now: new Date(Date.UTC(2026, 11, 14, 16, 25)) });
+      assertEqual([data.format, data.version, data.exported, data.entries.length, data.settings.abiDate],
+        ['abi-planer-backup', 1, '2026-12-14T16:25:00.000Z', 1, '2027-03-01']);
+      assertEqual(backup.backupFileName('2026-12-14'), 'abi-planer-2026-12-14.json');
+    });
+    test('parseBackup: Rundweg Export → Import ergibt dieselben Einträge', () => {
+      const entries = [entryAt({ id: 'a', note: 'Notiz' }, 100), entryAt({ id: 'b', kind: 'klausur', time: '08:00' }, 200)];
+      const text = JSON.stringify(backup.createBackup({ entries, settings: db.DEFAULT_SETTINGS, now: new Date() }));
+      const parsed = backup.parseBackup(text);
+      assertEqual([parsed.entries, parsed.invalid, parsed.settings.dayStart], [entries, 0, 7]);
+    });
+    test('parseBackup: verständliche Fehler bei kaputter oder fremder Datei', () => {
+      const messageOf = (text) => { try { backup.parseBackup(text); return ''; } catch (error) { return error.message; } };
+      assertEqual(messageOf('{kaputt'), 'Die Datei ist kein gültiges JSON.');
+      assertEqual(messageOf('{"foo": 1}'), 'Das ist keine Sicherung vom Abi-Planer.');
+      assertEqual(messageOf('{"format":"abi-planer-backup","version":2,"entries":[]}'), 'Diese Sicherung stammt aus einer neueren Version des Abi-Planers.');
+    });
+    test('parseBackup: ungültige Einträge werden gezählt und übersprungen, fremde Felder entfernt', () => {
+      const good = { ...entryAt({ id: 'a' }, 100), hacker: '<img>' };
+      const noUpdated = { ...entryAt({ id: 'b' }, 100) };
+      delete noUpdated.updated;
+      const text = JSON.stringify({ format: 'abi-planer-backup', version: 1, entries: [good, noUpdated, { id: 'c', title: '' }, 'quatsch'] });
+      const parsed = backup.parseBackup(text);
+      assertEqual(parsed.entries.map((e) => [e.id, 'hacker' in e, e.updated]), [['a', false, 100], ['b', false, 0]]);
+      assertEqual([parsed.invalid, parsed.settings], [2, null]);
+    });
+    test('mergeEntries: neu dazu, neuerer Stand (updated) gewinnt, älterer und gleicher nicht', () => {
+      const local = [entryAt({ id: 'a', title: 'lokal alt' }, 100), entryAt({ id: 'b', title: 'lokal neu' }, 300), entryAt({ id: 'c', title: 'gleich' }, 200)];
+      const incoming = [entryAt({ id: 'a', title: 'import neu' }, 200), entryAt({ id: 'b', title: 'import alt' }, 100),
+        entryAt({ id: 'c', title: 'gleich (Import)' }, 200), entryAt({ id: 'd', title: 'neu' }, 50)];
+      const result = backup.mergeEntries(local, incoming);
+      assertEqual(result.toWrite.map((e) => e.title), ['import neu', 'neu']);
+      assertEqual([result.added, result.updated, result.unchanged], [1, 1, 2]);
+      assertEqual(local[0].title, 'lokal alt');
+    });
+    test('mergeEntries: doppelte ids in der Datei – der neueste Stand zählt', () => {
+      const incoming = [entryAt({ id: 'a', title: 'alt' }, 100), entryAt({ id: 'a', title: 'neu' }, 300), entryAt({ id: 'a', title: 'mittel' }, 200)];
+      const result = backup.mergeEntries([], incoming);
+      assertEqual([result.toWrite.map((e) => e.title), result.added], [['neu'], 1]);
+    });
+    test('adoptSettings: Einstellungen nur übernehmen, wenn hier noch die Standardwerte stehen', () => {
+      const custom = { ...db.DEFAULT_SETTINGS, abiDate: '2027-04-12' };
+      assertEqual(backup.adoptSettings(db.DEFAULT_SETTINGS, custom), true);
+      assertEqual(backup.adoptSettings(custom, { ...db.DEFAULT_SETTINGS, abiDate: '2027-05-03' }), false);
+      assertEqual(backup.adoptSettings(db.DEFAULT_SETTINGS, db.DEFAULT_SETTINGS), false);
+      assertEqual(backup.adoptSettings(db.DEFAULT_SETTINGS, null), false);
+      assertEqual(backup.adoptSettings(db.DEFAULT_SETTINGS, { ...custom, dayStart: 99 }), false);
+    });
+    test('importSummary: kurze Zeilen für das Ergebnis-Fenster', () => {
+      assertEqual(backup.importSummary({ added: 3, updated: 1, unchanged: 40, invalid: 0, settingsAdopted: false }),
+        ['Neu: 3 · Aktualisiert: 1 · Schon aktuell: 40']);
+      assertEqual(backup.importSummary({ added: 0, updated: 0, unchanged: 5, invalid: 2, settingsAdopted: true }),
+        ['Alles war schon auf dem neuesten Stand (5 Einträge).', 'Übersprungen, weil ungültig: 2', 'Einstellungen übernommen (Abi-Datum, Stunden, Fächer).']);
+      assertEqual(backup.importSummary({ added: 0, updated: 0, unchanged: 0, invalid: 0, settingsAdopted: false }),
+        ['Die Sicherung enthält keine Einträge.']);
+    });
+    test('LocalStore putEntries schreibt viele Einträge auf einmal und prüft jeden', async () => {
+      const store = db.createLocalStore(fakeStorage());
+      await store.putEntries([entryAt({ id: 'a', title: 'A' }, 1), entryAt({ id: 'b', title: 'B', date: '2027-01-12' }, 1)]);
+      assertEqual((await store.getEntries('2027-01-01', '2027-01-31')).map((e) => e.title), ['A', 'B']);
+      let message = '';
+      try { await store.putEntries([{ ...entryAt({ id: 'c' }, 1), title: '' }]); } catch (error) { message = error.message; }
+      assertEqual(message, 'Titel fehlt.');
+    });
+
+    test('shouldShowInstallHint: nur auf iPhone/iPad im Browser und nur bis zum Ausblenden', () => {
+      const base = { apple: true, standalone: false, dismissed: false };
+      assertEqual(pwa.shouldShowInstallHint(base), true);
+      assertEqual(pwa.shouldShowInstallHint({ ...base, standalone: true }), false);
+      assertEqual(pwa.shouldShowInstallHint({ ...base, dismissed: true }), false);
+      assertEqual(pwa.shouldShowInstallHint({ ...base, apple: false }), false);
+    });
+    test('isAppleTouchDevice: iPhone, iPad (auch mit Mac-Kennung) ja, Mac und Android nein', () => {
+      assertEqual(pwa.isAppleTouchDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 }), true);
+      assertEqual(pwa.isAppleTouchDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), true);
+      assertEqual(pwa.isAppleTouchDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 }), false);
+      assertEqual(pwa.isAppleTouchDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 14)', maxTouchPoints: 5 }), false);
+    });
+
+    // ---------- Service Worker: Offline-Liste vollständig ----------
+    test('sw.js cacht jedes Modul, jedes Stylesheet und jedes Icon der App', async () => {
+      const swText = await (await fetch('./sw.js', { cache: 'no-store' })).text();
+      const assets = JSON.parse(swText.match(/const ASSETS = (\[[\s\S]*?\]);/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
+      const needed = new Set(['./', './index.html', './manifest.json']);
+      const html = await (await fetch('./index.html', { cache: 'no-store' })).text();
+      for (const [, href] of html.matchAll(/(?:href|src)="(\.\/[^"#]+)"/g)) needed.add(href);
+      const manifest = await (await fetch('./manifest.json', { cache: 'no-store' })).json();
+      for (const icon of manifest.icons) needed.add(`./${icon.src.replace(/^\.\//, '')}`);
+      const base = new URL('./', location.href).href;
+      const queue = ['./app.js'];
+      while (queue.length) {
+        const file = queue.pop();
+        needed.add(file);
+        const code = await (await fetch(file, { cache: 'no-store' })).text();
+        for (const [, rel] of code.matchAll(/from '(\.{1,2}\/[^']+)'/g)) {
+          const path = `./${new URL(rel, new URL(file, base)).href.slice(base.length)}`;
+          if (!needed.has(path) && !queue.includes(path)) queue.push(path);
+        }
+      }
+      const missing = [...needed].filter((path) => !assets.includes(path));
+      assertEqual(missing, []);
+      for (const path of assets) {
+        const response = await fetch(path, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`${path} fehlt (${response.status})`);
+      }
+    });
+
+    async function runUnitTests() {
+      const results = [];
+      for (const { name, fn } of tests) {
+        try { await fn(); results.push({ name, ok: true }); }
+        catch (error) { results.push({ name, ok: false, message: error.message }); }
+      }
+      return results;
+    }
+
+    function renderUnit({ name, ok, message }) {
+      const row = document.createElement('div');
+      row.className = ok ? 'result' : 'result fail';
+      const head = document.createElement('div');
+      head.className = 'result-head';
+      head.append(
+        Object.assign(document.createElement('span'), { className: 'status', textContent: ok ? 'OK' : 'FEHLER' }),
+        Object.assign(document.createElement('span'), { textContent: name }),
+      );
+      row.append(head);
+      if (message) row.append(Object.assign(document.createElement('pre'), { textContent: message }));
+      return row;
+    }
+
+    // ---------- Alles ausführen ----------
+    const caseResults = CASES.map(runCase);
+    const unitResults = await runUnitTests();
+    document.getElementById('parser-results').replaceChildren(...caseResults.map(renderCase));
+    document.getElementById('unit-results').replaceChildren(...unitResults.map(renderUnit));
+
+    const total = caseResults.length + unitResults.length;
+    const failed = caseResults.filter((r) => r.problems.length).length + unitResults.filter((r) => !r.ok).length;
+    const summary = document.getElementById('summary');
+    summary.textContent = `${total - failed} von ${total} Tests bestanden`;
+    summary.className = failed ? 'summary is-urgent' : 'summary';
+    window.__testResult = { total, failed };
+  </script>
+</body>
+</html>

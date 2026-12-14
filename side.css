@@ -1,0 +1,142 @@
+/* Abi-Planer – Kopf mit Abi-Countdown, Bereich "Prüfungen", App-Raster für große Bildschirme.
+   Nutzt nur die Variablen aus styles.css (:root). Wird nach styles.css und forms.css geladen. */
+
+/* ---------- Kopf ---------- */
+
+.app-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "main countdown settings";
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--space-3);
+}
+.header-main { grid-area: main; min-width: 0; }
+.app-title { font-size: var(--text-xl); }
+.app-date { margin-top: var(--space-1); color: var(--ink-soft); font-size: var(--text-sm); white-space: nowrap; }
+.header-actions { grid-area: settings; display: flex; }
+.header-actions .icon-btn { width: var(--tap); height: var(--tap); color: var(--ink-soft); }
+.header-actions .icon-btn:hover { color: var(--ink); }
+
+.countdown { grid-area: countdown; text-align: right; }
+.countdown-value {
+  display: block;
+  font-family: var(--font-head);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.countdown small { display: block; font-size: var(--text-xs); color: var(--ink-soft); white-space: nowrap; }
+
+/* iPhone: Countdown als eigene Zeile unter Titel und Einstellungen. */
+@media (max-width: 599px) {
+  .app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main settings" "countdown countdown";
+  }
+  .header-actions { align-self: start; }
+  .countdown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); text-align: left; }
+  .countdown:empty { display: none; }
+}
+
+/* ---------- Prüfungen ---------- */
+
+.side { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-4) var(--space-3); }
+.side-extra { display: none; }
+
+.exams-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-2); min-height: var(--tap); }
+.exams-head h2 { font-size: var(--text-md); }
+.exams-toggle { margin-right: 0; padding-inline: 0; font-size: var(--text-sm); white-space: nowrap; }
+
+/* iPhone/iPad: waagrechte Leiste, damit der Bereich oben wenig Höhe braucht. */
+.exam-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(228px, 1fr);
+  gap: var(--space-2);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding-bottom: var(--space-1);
+}
+.exam-list li { display: flex; scroll-snap-align: start; }
+.is-past-list { margin-top: var(--space-2); }
+
+.exam-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: var(--tap);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--subject);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--subject) 7%, var(--bg));
+  text-align: left;
+}
+.exam-card:hover { border-color: var(--line-strong); border-left-color: var(--subject); }
+.exam-when { font-size: var(--text-xs); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.exam-title { font-weight: 600; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
+.exam-subject { font-size: var(--text-xs); color: var(--ink-soft); }
+.exam-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-family: var(--font-head);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Rot nur für Prüfungen in weniger als 7 Tagen. */
+.exam-card.is-urgent { border-color: var(--accent); border-left-color: var(--subject); background: var(--accent-soft); }
+.exam-card.is-urgent .exam-countdown { color: var(--accent); }
+.exam-card.is-past { background: var(--surface); border-left-color: var(--line-strong); }
+.exam-card.is-past .exam-title, .exam-card.is-past .exam-countdown { color: var(--ink-soft); }
+
+.exams-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+
+/* Live-Countdown an Klausur-Einträgen in Woche und Tag. */
+.countdown-tag { font-variant-numeric: tabular-nums; color: var(--ink); }
+.block-meta .countdown-tag::before { content: " · "; color: var(--ink-soft); }
+
+/* ---------- Große Bildschirme: Seitenleiste rechts ---------- */
+
+@media (min-width: 768px) {
+  .side { padding-inline: var(--space-6); }
+}
+
+@media (min-width: 1240px) {
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 272px;
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas: "header header" "hint hint" "quick side" "toolbar side" "view side";
+    max-width: var(--content-max);
+    margin: 0 auto;
+  }
+  .app-header { grid-area: header; width: 100%; }
+  .quick { grid-area: quick; width: 100%; padding-right: 0; }
+  .toolbar { grid-area: toolbar; padding-right: 0; }
+  .view { grid-area: view; width: 100%; padding-right: 0; }
+  .side {
+    grid-area: side;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    width: 100%;
+    max-height: 100dvh;
+    margin: 0;
+    /* unten Platz, damit der Plus-Button nichts verdeckt */
+    padding: var(--space-3) var(--space-6) calc(var(--fab-size) + var(--space-6)) var(--space-5);
+    overflow-y: auto;
+  }
+  .side-extra { display: block; }
+  .exam-list { grid-auto-flow: row; grid-auto-columns: auto; overflow: visible; }
+}

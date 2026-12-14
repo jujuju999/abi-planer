@@ -1,0 +1,212 @@
+/* Abi-Planer – Druck. Wird nur im Druck geladen (media="print" in index.html).
+   Schwarz-weiß gut lesbar; Fachfarbe nur als kleiner Balken. Jede Ansicht passt auf genau eine Seite:
+   Blattgröße = A4 minus 10 mm Rand (Seitenformat setzt print.js), Inhalt wird nie größer als das Blatt.
+   Die Platzzahlen in views/print.js (Einträge pro Zelle/Tag) passen zu den mm-Werten hier. */
+
+:root {
+  --p-paper: #ffffff;
+  --p-ink: #000000;
+  --p-soft: #4a4a4a;
+  --p-line: #8f8f8f;
+  --p-hair: #c8c8c8;
+  --p-fill: #f0f0f0;
+
+  --p-text: 8pt;
+  --p-small: 6.5pt;
+  --p-month-text: 7pt;
+  --p-h2: 9pt;
+  --p-abi: 11pt;
+  --p-title: 16pt;
+
+  --p-gap: 3mm;
+  --p-rule: 0.35mm;
+  --p-thin: 0.2mm;
+  --p-box: 3mm;
+  --p-bar: 1.2mm;
+  --p-note-gap: 7mm;
+  --p-hour-label: 11mm;
+
+  /* A4 minus 10 mm Rand, mit 2 mm Luft gegen Rundungsfehler der Drucker. */
+  --p-landscape-w: 277mm;
+  --p-landscape-h: 188mm;
+  --p-portrait-w: 190mm;
+  --p-portrait-h: 275mm;
+}
+
+html, body { margin: 0; padding: 0; background: var(--p-paper); color: var(--p-ink); }
+
+/* Keine Bedienelemente im Druck: nur das Druckblatt. */
+.app, .sheet, .toast, .fab { display: none !important; }
+
+.print-root {
+  display: block;
+  font-family: var(--font-text);
+  font-size: var(--p-text);
+  line-height: 1.25;
+  color: var(--p-ink);
+}
+
+.print-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--p-gap);
+  overflow: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  break-after: avoid;
+}
+.p-landscape { width: var(--p-landscape-w); height: var(--p-landscape-h); }
+.p-portrait { width: var(--p-portrait-w); height: var(--p-portrait-h); }
+
+/* ---------- Kopfzeile: Zeitraum, KW, Abi-Countdown ---------- */
+
+.p-head {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--p-gap);
+  padding-bottom: 1.5mm;
+  border-bottom: var(--p-rule) solid var(--p-ink);
+}
+.p-head h1 { font-family: var(--font-head); font-size: var(--p-title); font-weight: 600; line-height: 1.1; }
+.p-sub { margin-top: 0.5mm; font-size: var(--p-small); color: var(--p-soft); letter-spacing: 0.02em; }
+.p-abi { font-family: var(--font-head); font-size: var(--p-abi); white-space: nowrap; }
+
+/* ---------- Bausteine ---------- */
+
+.print-root h2 { font-family: var(--font-head); font-size: var(--p-h2); font-weight: 600; }
+
+.p-icon {
+  flex: none;
+  width: 2.6mm;
+  height: 2.6mm;
+  margin-left: 0.8mm;
+  vertical-align: -0.4mm;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.p-bar {
+  flex: none;
+  align-self: stretch;
+  width: var(--p-bar);
+  min-height: 2.6mm;
+  border-radius: 0.4mm;
+  background: var(--subject);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.p-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--p-box);
+  height: var(--p-box);
+  margin-top: 0.2mm;
+  border: 0.3mm solid var(--p-ink);
+  border-radius: 0.6mm;
+}
+.p-box .p-icon { width: 2.4mm; height: 2.4mm; margin: 0; stroke-width: 3; }
+
+.p-list { display: flex; flex-direction: column; gap: 1mm; min-height: 0; overflow: hidden; }
+.p-entry { display: flex; align-items: flex-start; gap: 1.2mm; min-width: 0; }
+.p-entry-text { display: flex; flex-direction: column; min-width: 0; }
+.p-entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-time { margin-right: 1mm; font-weight: 600; font-variant-numeric: tabular-nums; }
+.p-meta { font-size: var(--p-small); color: var(--p-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-more { font-size: var(--p-small); color: var(--p-soft); }
+.is-exam .p-entry-title { font-weight: 700; }
+.is-done .p-entry-title { text-decoration: line-through; color: var(--p-soft); }
+
+/* Linien für Handnotizen: echte Linien (Verlaufs-Hintergründe gehen beim Drucken teils verloren). */
+.p-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.p-rule { flex: none; height: var(--p-note-gap); border-bottom: 0.25mm solid var(--p-line); }
+.p-write { display: inline-block; flex: 1; min-height: 4.5mm; border-bottom: 0.25mm solid var(--p-line); }
+
+/* ---------- Monat (A4 quer) ---------- */
+
+.p-month-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto repeat(var(--rows), minmax(0, 1fr));
+  border-top: var(--p-rule) solid var(--p-ink);
+  border-left: var(--p-thin) solid var(--p-line);
+}
+.p-weekday, .p-cell { border-right: var(--p-thin) solid var(--p-line); border-bottom: var(--p-thin) solid var(--p-line); }
+.p-weekday { padding: 0.8mm 1.5mm; font-size: var(--p-small); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.p-cell { display: flex; flex-direction: column; gap: 0.6mm; min-height: 0; padding: 1mm 1.2mm; overflow: hidden; }
+.p-cell.is-outside { color: var(--p-soft); background: var(--p-fill); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.p-daynum { display: flex; align-items: center; font-weight: 700; font-size: var(--p-text); }
+.p-month .p-list { gap: 0.5mm; font-size: var(--p-month-text); }
+
+/* ---------- Woche (A4 quer) ---------- */
+
+.p-week-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: var(--p-rule) solid var(--p-ink);
+}
+.p-day { display: flex; flex-direction: column; gap: 1.2mm; min-height: 0; padding: 1.5mm 1.5mm 0; border-right: var(--p-thin) solid var(--p-line); overflow: hidden; }
+.p-day:last-child { border-right: 0; }
+.p-day-head { flex: none; padding-bottom: 1mm; border-bottom: var(--p-thin) solid var(--p-line); font-family: var(--font-text); font-weight: 400; }
+.p-week .p-list { flex: none; max-height: 70%; }
+.p-week .p-entry-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+
+.p-exams {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 5mm;
+  padding-top: 1.5mm;
+  border-top: var(--p-rule) solid var(--p-ink);
+}
+.p-exams h2 { flex: none; }
+.p-exams ol { display: flex; flex-wrap: wrap; gap: 1mm 7mm; min-width: 0; }
+.p-exams li { display: flex; align-items: center; gap: 1.5mm; }
+.p-exams .p-bar { min-height: 3.2mm; }
+.p-exam-date { font-variant-numeric: tabular-nums; color: var(--p-soft); }
+
+/* ---------- Tag (A4 hoch) ---------- */
+
+.p-day-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 58fr 42fr; gap: 6mm; }
+
+.p-timeline {
+  position: relative;
+  display: grid;
+  grid-template-rows: repeat(var(--hours), minmax(0, 1fr));
+  min-height: 0;
+  border-top: var(--p-thin) solid var(--p-line);
+}
+.p-hour { position: relative; border-bottom: var(--p-thin) solid var(--p-hair); }
+.p-hour span { position: absolute; top: 0.6mm; left: 0; font-size: var(--p-small); color: var(--p-soft); font-variant-numeric: tabular-nums; }
+.p-blocks { position: absolute; inset: 0 0 0 var(--p-hour-label); }
+.p-block {
+  position: absolute;
+  display: flex;
+  gap: 1.2mm;
+  padding: 0.8mm 1mm;
+  overflow: hidden;
+  border: 0.25mm solid var(--p-ink);
+  border-radius: 1mm;
+  background: var(--p-paper);
+}
+.p-block.is-exam { border-width: 0.5mm; }
+.p-block .p-entry-title { font-weight: 600; }
+
+.p-side { display: flex; flex-direction: column; gap: 2mm; min-height: 0; overflow: hidden; }
+.p-side h2 { flex: none; padding-bottom: 0.8mm; border-bottom: var(--p-thin) solid var(--p-ink); }
+.p-tasks { flex: none; gap: 1.8mm; }
+.p-blank { align-items: flex-end; }
+.p-notes { flex: 1; }
+.p-reward { flex: none; display: flex; align-items: flex-end; gap: 1.5mm; padding-top: 2mm; font-size: var(--p-h2); }
+.p-reward .p-icon { margin: 0 0 0.6mm; }
+.p-reward .p-write { min-width: 30mm; }
