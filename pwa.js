@@ -34,10 +34,18 @@ async function removeDevWorker() {
   await Promise.all(names.filter((name) => name.startsWith('abi-planer-')).map((name) => caches.delete(name)));
 }
 
+// Neu geladen wird nur, wenn man auf "Neue Version – neu laden" getippt hat. Beim allerersten Besuch
+// übernimmt der Worker die Seite ebenfalls (clients.claim); ein Neuladen würde dann Getipptes löschen.
+let updateRequested = false;
+
 function watchForUpdates(registration, onUpdate) {
   // Nur ein Update anbieten, wenn schon eine Fassung läuft (nicht beim allerersten Laden).
   const offer = (worker) => {
-    if (worker && navigator.serviceWorker.controller) onUpdate(() => worker.postMessage({ type: 'SKIP_WAITING' }));
+    if (!worker || !navigator.serviceWorker.controller) return;
+    onUpdate(() => {
+      updateRequested = true;
+      worker.postMessage({ type: 'SKIP_WAITING' });
+    });
   };
   offer(registration.waiting);
   registration.addEventListener('updatefound', () => {
@@ -65,7 +73,7 @@ export async function registerServiceWorker({ onUpdate, onError }) {
     }
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
+      if (reloading || !updateRequested) return;
       reloading = true;
       location.reload();
     });

@@ -3,7 +3,7 @@
 // im Hintergrund, und die App zeigt "Neue Version – neu laden" (erst der Tipp darauf schaltet um).
 // tests.html prüft, dass ASSETS jedes Modul, Stylesheet und Icon enthält.
 
-const VERSION = '2026-12-14.2';
+const VERSION = '2026-12-14.3';
 const CACHE_PREFIX = 'abi-planer-';
 const CACHE = `${CACHE_PREFIX}${VERSION}`;
 
