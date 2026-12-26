@@ -13,6 +13,16 @@
   color: var(--ink);
 }
 .sheet::backdrop { background: rgb(0 0 0 / 0.35); }
+/* Mit Bildschirmtastatur: Das Fenster sitzt mittig in dem Bereich, den die Tastatur frei lässt (dialog.js). */
+@media (pointer: coarse) {
+  .sheet {
+    top: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2);
+    bottom: auto;
+    max-height: calc(var(--visible-height, 100dvh) - var(--safe-top) - var(--safe-bottom) - 2 * var(--space-2));
+    margin-block: 0;
+    transform: translateY(-50%);
+  }
+}
 
 .sheet-inner { display: flex; flex-direction: column; max-height: inherit; }
 
@@ -24,6 +34,7 @@
   border-bottom: 1px solid var(--line);
 }
 .sheet-title { font-size: var(--text-lg); }
+.sheet-title:focus { outline: none; } /* bekommt nur beim Öffnen den Fokus (dialog.js) */
 .sheet-body { padding: var(--space-4); overflow-y: auto; }
 .sheet-actions {
   display: flex;
@@ -36,13 +47,17 @@
 }
 .sheet-actions:empty { display: none; }
 .sheet-actions .btn { padding: 0 var(--space-3); }
+.sheet-actions .btn-quiet { padding: 0; } /* bündig mit den Feldern, und alle Knöpfe passen auf dem iPhone in eine Zeile */
 .sheet-note { flex: 1 1 100%; font-size: var(--text-sm); }
 
 /* ---------- Formular ---------- */
 
 .editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-3); }
 .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.field[hidden] { display: none; }
 .field-wide { grid-column: 1 / -1; }
+.repeat-note { align-self: end; display: flex; align-items: center; min-height: var(--tap); font-size: var(--text-xs); color: var(--ink-soft); }
+.repeat-note[hidden] { display: none; }
 .field label { font-size: var(--text-xs); color: var(--ink-soft); }
 .field input, .field select, .field textarea {
   width: 100%;
@@ -55,13 +70,18 @@
   font: inherit;
   font-size: 16px; /* verhindert Zoom auf iOS */
 }
+/* iOS gibt Datum und Uhrzeit sonst eine eigene Mindestbreite; sie ragen dann aus der Spalte. */
+.field input[type="date"], .field input[type="time"] { min-width: 0; -webkit-appearance: none; appearance: none; }
+.field input::-webkit-date-and-time-value { margin: 0; text-align: left; }
+/* Safari beachtet bei Auswahlfeldern nur height, nicht min-height. */
+.field select { height: var(--tap); }
 .field textarea { resize: vertical; min-height: 80px; }
 .toggles { flex-direction: row; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
-.toggle { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); cursor: pointer; }
+.toggle, .field .toggle { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); color: var(--ink); font-size: var(--text-sm); cursor: pointer; }
 .toggle input { width: 22px; height: 22px; margin: 0; accent-color: var(--ink); }
 .form-error { grid-column: 1 / -1; font-size: var(--text-sm); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface); }
 
-@media (max-width: 420px) {
+@media (max-width: 359px) {
   .editor { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -75,9 +95,10 @@
 /* ---------- Einstellungen ---------- */
 
 .field-label { font-size: var(--text-xs); color: var(--ink-soft); }
-.field-hint { font-size: var(--text-xs); color: var(--ink-faint); }
+.field-hint { font-size: var(--text-xs); color: var(--ink-soft); }
 .subject-list { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
 .subject-row { display: flex; align-items: center; gap: var(--space-2); }
+.subject-reset { align-self: flex-start; margin-top: var(--space-2); }
 .field .subject-color {
   flex: none;
   width: var(--tap);
@@ -89,12 +110,118 @@
 .subject-color::-webkit-color-swatch { border: 0; border-radius: calc(var(--radius) - 4px); }
 .subject-color::-moz-color-swatch { border: 0; border-radius: calc(var(--radius) - 4px); }
 
+/* Weitere Bereiche unter den Fächern: Daten, Tastatur */
+.settings-section { padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.data-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.import-summary { display: flex; flex-direction: column; gap: var(--space-2); }
+
+.shortcuts { display: none; }
+@media (hover: hover) { .shortcuts { display: flex; } }
+.shortcuts ul { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-top: var(--space-1); font-size: var(--text-sm); }
+.shortcuts kbd {
+  margin-right: var(--space-2);
+  padding: 1px var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: calc(var(--radius) - 4px);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+
+/* ---------- Zeile über dem Formular (Prüfung: Lernblöcke) ---------- */
+
+.editor-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.editor-banner .btn { padding: 0 var(--space-3); }
+
+/* ---------- Lernen planen ---------- */
+
+.weekday-picker { margin: 0; padding: 0; border: 0; }
+.weekday-picker legend { padding: 0; } /* sonst rückt der Browser die Beschriftung 2 px ein */
+.weekday-row { display: flex; flex-wrap: wrap; margin-left: -4px; }
+.weekday { position: relative; display: grid; place-items: center; width: var(--tap); height: var(--tap); cursor: pointer; }
+.weekday input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.weekday span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+.weekday input:checked + span { border-color: var(--ink); background: var(--ink); color: var(--bg); font-weight: 600; }
+.weekday input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.plan-note { font-size: var(--text-sm); color: var(--ink-soft); }
+.plan-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.plan-list:empty { display: none; }
+.plan-row {
+  display: grid;
+  grid-template-columns: 5.2em 6.8em minmax(0, 1fr);
+  gap: 0 var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+.plan-row span:last-child { font-weight: 500; overflow-wrap: break-word; }
+.plan-day, .plan-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-time { color: var(--ink-soft); }
+
+/* ---------- Offen geblieben ---------- */
+
+.leftovers { margin-top: var(--space-3); border-top: 1px solid var(--line); }
+.leftovers .check { margin-left: calc(-1 * var(--space-3)); }
+.leftover-move { flex: none; align-self: center; padding: 0 var(--space-3); }
+
+/* ---------- Suche ---------- */
+
+.search { display: flex; flex-direction: column; gap: var(--space-2); }
+.search-input {
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* verhindert Zoom auf iOS */
+}
+.search-input::-webkit-search-cancel-button { filter: grayscale(1); }
+.search-note { font-size: var(--text-xs); color: var(--ink-soft); }
+/* Feste Mindesthöhe, damit das Fenster beim Tippen nicht springt. */
+.search-results { min-height: 220px; }
+.search-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  box-shadow: inset 3px 0 0 var(--subject-line);
+  text-align: left;
+}
+@media (hover: hover) { .search-result:hover { background: var(--surface); } }
+.search-result.is-past .entry-title { color: var(--ink-soft); }
+
 /* ---------- Schnelleingabe ---------- */
 
 .quick {
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: 0 var(--space-4) var(--space-3);
+  padding: 0 var(--page-pad) var(--space-3);
 }
 .quick-field {
   display: flex;
@@ -121,7 +248,7 @@
   resize: none;
   outline: none;
 }
-.quick-input::placeholder { color: var(--ink-faint); }
+.quick-input::placeholder { overflow: hidden; color: var(--ink-faint); text-overflow: ellipsis; white-space: nowrap; }
 .quick-mic { flex: none; width: var(--tap); height: var(--tap); border-radius: 50%; color: var(--ink-soft); }
 .quick-mic[aria-pressed="true"] { background: var(--ink); color: var(--bg); animation: listening 1.4s ease-in-out infinite; }
 @keyframes listening {
@@ -144,7 +271,7 @@
   gap: var(--space-2) var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--subject);
+  border-left: 4px solid var(--subject-line);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -157,28 +284,48 @@
 
 /* ---------- Meldung und Blinken nach dem Speichern ---------- */
 
-.toast {
+/* Meldung und Update-Hinweis (phone.css) sitzen mittig in dem Platz, den der Plus-Button frei lässt. */
+.toast, .update-bar {
+  --beside-fab: calc(var(--space-4) + var(--fab-size) + var(--space-2));
   position: fixed;
-  left: 50%;
+  left: calc(var(--beside-fab) + var(--safe-left));
+  right: calc(var(--beside-fab) + var(--safe-right));
+  width: fit-content;
+  margin-inline: auto;
+  animation: toast-in 0.2s ease-out;
+}
+.toast {
   bottom: calc(var(--space-4) + var(--safe-bottom) + 8px);
   z-index: 7;
-  max-width: calc(100vw - 2 * var(--space-4) - 72px);
-  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding: 0 var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--ink);
   color: var(--bg);
   font-size: var(--text-sm);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
-  transform: translateX(-50%);
-  animation: toast-in 0.2s ease-out;
 }
 .toast[hidden] { display: none; }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+/* Lange Titel: höchstens drei Zeilen, notfalls mitten im Wort umbrechen. */
+.toast span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
+  margin-block: var(--space-2);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.toast-action { flex: none; margin-right: calc(-1 * var(--space-2)); padding: 0 var(--space-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
-.is-flashing { animation: flash 1.6s ease-out; }
+/* Zweimal aufblinken und jeweils zur eigenen Hintergrundfarbe zurück. */
+.is-flashing { animation: flash 0.8s ease-out 2; }
 @keyframes flash {
-  0%, 15%, 45% { background-color: color-mix(in srgb, var(--ink) 16%, var(--bg)); }
-  30%, 100% { background-color: transparent; }
+  0%, 40% { background-color: color-mix(in srgb, var(--ink) 16%, var(--bg)); }
 }
 
 /* ---------- Drucken: Auswahl ---------- */
@@ -195,13 +342,13 @@
   border-radius: var(--radius);
   text-align: left;
 }
-.print-choice:hover { border-color: var(--ink); }
+@media (hover: hover) { .print-choice:hover { border-color: var(--ink); } }
 .print-choice.is-current { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .print-choice strong { font-family: var(--font-head); font-size: var(--text-md); }
 .print-choice span { grid-column: 1; font-size: var(--text-sm); color: var(--ink-soft); }
 .print-choice small { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: var(--text-xs); color: var(--ink-soft); }
 
 @media (prefers-reduced-motion: reduce) {
-  .quick-mic[aria-pressed="true"], .toast { animation: none; }
+  .quick-mic[aria-pressed="true"], .toast, .update-bar { animation: none; }
   .is-flashing { animation: none; outline: 2px solid var(--ink); outline-offset: -2px; }
 }

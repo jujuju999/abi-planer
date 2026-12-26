@@ -1,13 +1,16 @@
 // Datenmodell, Validierung und Speicher.
 // Speicher: IndexedDB, Fallback localStorage. Beide Varianten haben dieselbe Schnittstelle.
 
-import { isISODate, isTime } from './parser.js';
+import { isISODate, isTime } from './dates.js';
 
 // Zeitraum für "alle Einträge" (Prüfungen, Export): weiter als jedes realistische Datum.
 export const ALL_FROM = '1900-01-01';
 export const ALL_TO = '2999-12-31';
 
 export const KINDS = Object.freeze(['lernen', 'klausur', 'termin', 'aufgabe', 'belohnung']);
+
+/** Fach für alles ohne erkanntes Schulfach. */
+export const FALLBACK_SUBJECT_ID = 'sonstiges';
 
 export const DEFAULT_SUBJECTS = Object.freeze([
   { id: 'deutsch', name: 'Deutsch (LK)', color: '#2F5D8C' },
@@ -19,7 +22,7 @@ export const DEFAULT_SUBJECTS = Object.freeze([
   { id: 'geschichte', name: 'Geschichte', color: '#7A4E7A' },
   { id: 'sozialkunde', name: 'Sozialkunde', color: '#A0702A' },
   { id: 'biologie', name: 'Biologie', color: '#5E8A3A' },
-  { id: 'sonstiges', name: 'Sonstiges', color: '#8C8C8C' },
+  { id: FALLBACK_SUBJECT_ID, name: 'Sonstiges', color: '#8C8C8C' },
 ].map(Object.freeze));
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -35,6 +38,13 @@ const LS_ENTRIES = 'abi-planer.entries';
 const LS_SETTINGS = 'abi-planer.settings';
 
 // ---------- Modell ----------
+
+/** Felder eines Eintrags laut Datenmodell (CLAUDE.md); nur sie kommen in den Speicher. */
+const CONTENT_FIELDS = Object.freeze(['date', 'title', 'subject', 'kind', 'time', 'dur', 'prio', 'done', 'note']);
+export const ENTRY_FIELDS = Object.freeze(['id', ...CONTENT_FIELDS, 'created', 'updated']);
+
+export const pickFields = (source, fields) =>
+  Object.fromEntries(fields.filter((key) => key in source).map((key) => [key, source[key]]));
 
 function newId() {
   if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
@@ -69,14 +79,14 @@ export function createEntry(fields, now = Date.now()) {
     id: newId(),
     date: '',
     title: '',
-    subject: 'sonstiges',
+    subject: FALLBACK_SUBJECT_ID,
     kind: 'aufgabe',
     time: '',
     dur: 0,
     prio: false,
     done: false,
     note: '',
-    ...fields,
+    ...pickFields(fields, CONTENT_FIELDS),
     created: now,
     updated: now,
   });
@@ -84,8 +94,12 @@ export function createEntry(fields, now = Date.now()) {
 
 /** Geänderte Kopie eines Eintrags. `id` und `created` bleiben erhalten. */
 export function updateEntry(entry, changes, now = Date.now()) {
-  return assertValid({ ...entry, ...changes, id: entry.id, created: entry.created, updated: now });
+  return assertValid({ ...entry, ...pickFields(changes, CONTENT_FIELDS), updated: now });
 }
+
+/** Nur die Felder aus `values`, die sich gegenüber `entry` geändert haben. */
+export const changedFields = (entry, values) =>
+  Object.fromEntries(Object.entries(values).filter(([key, value]) => entry[key] !== value));
 
 export function mergeSettings(stored) {
   return { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
@@ -148,6 +162,19 @@ export function updateSettings(settings, changes) {
 const inRange = (from, to) => (entry) => entry.date >= from && entry.date <= to;
 const byDateAndTime = (a, b) => (a.date + a.time).localeCompare(b.date + b.time);
 
+/**
+ * Eine Änderung speichert Einträge (`put`) und löscht andere per id (`remove`): entweder alles oder nichts.
+ * @typedef {{ put?: object[], remove?: string[] }} Change
+ */
+
+/** Die Gegenänderung stellt her, was vor `put` im Speicher war. `previous` sind die alten Stände der betroffenen Einträge. */
+function inverseOf(put, previous) {
+  const known = new Set(previous.map((entry) => entry.id));
+  return { put: previous, remove: put.map((entry) => entry.id).filter((id) => !known.has(id)) };
+}
+
+const touchedIds = (put, remove) => [...new Set([...put.map((entry) => entry.id), ...remove])];
+
 // ---------- localStorage ----------
 
 /** Speicher auf Basis eines Storage-Objekts (localStorage oder Test-Attrappe). */
@@ -164,19 +191,16 @@ export function createLocalStore(storage) {
     async getEntries(from, to) {
       return readEntries().filter(inRange(from, to)).sort(byDateAndTime);
     },
-    async putEntry(entry) {
-      assertValid(entry);
-      writeEntries([...readEntries().filter((e) => e.id !== entry.id), entry]);
-      return entry;
+    async getEntry(id) {
+      return readEntries().find((entry) => entry.id === id) ?? null;
     },
-    async putEntries(entries) {
-      entries.forEach(assertValid);
-      const ids = new Set(entries.map((e) => e.id));
-      writeEntries([...readEntries().filter((e) => !ids.has(e.id)), ...entries]);
-      return entries;
-    },
-    async deleteEntry(id) {
-      writeEntries(readEntries().filter((e) => e.id !== id));
+    /** @param {Change} change @returns {Promise<Change>} die Gegenänderung */
+    async apply({ put = [], remove = [] }) {
+      put.forEach(assertValid);
+      const ids = touchedIds(put, remove);
+      const entries = readEntries();
+      writeEntries([...entries.filter((entry) => !ids.includes(entry.id)), ...put]);
+      return inverseOf(put, ids.map((id) => entries.find((entry) => entry.id === id)).filter(Boolean));
     },
     async getSettings() {
       return mergeSettings(readJson(LS_SETTINGS, null));
@@ -203,7 +227,7 @@ const transactionDone = (tx) => new Promise((resolve, reject) => {
   tx.onabort = () => reject(tx.error ?? new Error('Speichern abgebrochen'));
 });
 
-function openIdb(indexedDB, name) {
+async function openIdb(indexedDB, name) {
   const request = indexedDB.open(name, DB_VERSION);
   request.onupgradeneeded = () => {
     const db = request.result;
@@ -212,64 +236,100 @@ function openIdb(indexedDB, name) {
     }
     if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
   };
-  return promisify(request);
+  const opened = await promisify(request);
+  // Öffnet eine neuere App-Version die Datenbank, gibt diese Verbindung sie frei.
+  opened.onversionchange = () => opened.close();
+  return opened;
 }
 
-function createIdbStore(db) {
-  // Öffnet eine neuere App-Version die Datenbank, gibt diese Verbindung sie frei.
-  db.onversionchange = () => db.close();
+const isConnectionLost = (error) => error?.name === 'InvalidStateError' || /connection/iu.test(error?.message ?? '');
 
-  const read = (name) => db.transaction(name, 'readonly').objectStore(name);
-  const write = async (name, operation) => {
-    const tx = db.transaction(name, 'readwrite');
-    operation(tx.objectStore(name));
-    await transactionDone(tx);
+/** Verbindung zur Datenbank. War die App lange im Hintergrund, trennt iOS sie manchmal: dann einmal neu öffnen. */
+async function connectIdb(indexedDB, name) {
+  let db = await openIdb(indexedDB, name);
+  return {
+    close: () => db.close(),
+    async run(operation) {
+      try {
+        return await operation(db);
+      } catch (error) {
+        if (!isConnectionLost(error)) throw error;
+        db = await openIdb(indexedDB, name);
+        return operation(db);
+      }
+    },
   };
+}
+
+function createIdbStore({ run, close }) {
+  const read = (name, operation) => run((db) => promisify(operation(db.transaction(name, 'readonly').objectStore(name))));
 
   return {
     kind: 'IndexedDB',
     async getEntries(from, to) {
-      const entries = await promisify(read('entries').index('date').getAll(IDBKeyRange.bound(from, to)));
+      const entries = await read('entries', (store) => store.index('date').getAll(IDBKeyRange.bound(from, to)));
       return entries.sort(byDateAndTime);
     },
-    async putEntry(entry) {
-      assertValid(entry);
-      await write('entries', (store) => store.put(entry));
-      return entry;
+    async getEntry(id) {
+      return (await read('entries', (store) => store.get(id))) ?? null;
     },
-    /** Alle in einer Transaktion: entweder alles gespeichert oder nichts. */
-    async putEntries(entries) {
-      entries.forEach(assertValid);
-      await write('entries', (store) => entries.forEach((entry) => store.put(entry)));
-      return entries;
-    },
-    async deleteEntry(id) {
-      await write('entries', (store) => store.delete(id));
+    /** @param {Change} change @returns {Promise<Change>} die Gegenänderung */
+    async apply({ put = [], remove = [] }) {
+      put.forEach(assertValid);
+      const previous = await run(async (db) => {
+        const tx = db.transaction('entries', 'readwrite');
+        const store = tx.objectStore('entries');
+        // Anfragen laufen der Reihe nach: Das Lesen sieht den alten Stand, obwohl das Schreiben sofort folgt.
+        const reads = touchedIds(put, remove).map((id) => promisify(store.get(id)));
+        put.forEach((entry) => store.put(entry));
+        remove.forEach((id) => store.delete(id));
+        const [stored] = await Promise.all([Promise.all(reads), transactionDone(tx)]);
+        return stored.filter(Boolean);
+      });
+      return inverseOf(put, previous);
     },
     async getSettings() {
-      return mergeSettings(await promisify(read('settings').get('main')));
+      return mergeSettings(await read('settings', (store) => store.get('main')));
     },
     async putSettings(settings) {
-      await write('settings', (store) => store.put(settings, 'main'));
+      await run((db) => {
+        const tx = db.transaction('settings', 'readwrite');
+        tx.objectStore('settings').put(settings, 'main');
+        return transactionDone(tx);
+      });
       return settings;
     },
-    close() {
-      db.close();
-    },
+    close,
   };
 }
 
 /** IndexedDB-Speicher unter einem bestimmten Namen (Tests nutzen einen eigenen). */
 export async function openIdbStore(name = DB_NAME) {
   if (!globalThis.indexedDB) throw new Error('IndexedDB nicht verfügbar');
-  return createIdbStore(await openIdb(globalThis.indexedDB, name));
+  return createIdbStore(await connectIdb(globalThis.indexedDB, name));
 }
 
-/** Öffnet IndexedDB; schlägt das fehl, wird localStorage verwendet. */
+/** Einträge, die im Ersatzspeicher entstanden sind, in den normalen Speicher holen (je id gewinnt der neuere Stand). */
+export async function adoptFallback(store, spare) {
+  const waiting = await spare.getEntries(ALL_FROM, ALL_TO);
+  if (waiting.length === 0) return;
+  const known = new Map((await store.getEntries(ALL_FROM, ALL_TO)).map((entry) => [entry.id, entry.updated]));
+  await store.apply({ put: waiting.filter((entry) => !(known.get(entry.id) >= entry.updated)) });
+  await spare.apply({ remove: waiting.map((entry) => entry.id) });
+}
+
+/** Öffnet IndexedDB; schlägt das fehl, wird localStorage verwendet (dann steht der Grund in `fallbackReason`). */
 export async function openStore() {
+  let store;
   try {
-    return await openIdbStore();
+    store = await openIdbStore();
   } catch (error) {
-    return { ...createLocalStore(globalThis.localStorage), fallbackReason: String(error) };
+    return { ...createLocalStore(globalThis.localStorage), fallbackReason: error.message };
   }
+  try {
+    await adoptFallback(store, createLocalStore(globalThis.localStorage));
+  } catch {
+    // Der Ersatzspeicher ist gesperrt oder unlesbar: Die Einträge bleiben dort und kommen beim nächsten Start dran.
+  }
+  return store;
 }

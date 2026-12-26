@@ -13,7 +13,7 @@
   --surface: #f7f6f3;
   --ink: #1c1d20;
   --ink-soft: #5c5f66;
-  --ink-faint: #9a9ca1;
+  --ink-faint: #6f7177;
   --line: #e7e5e0;
   --line-strong: #cfccc5;
   --accent: #c8322b;
@@ -21,6 +21,7 @@
   --reward: #9a7b2c;
   --reward-soft: #faf5e8;
   --tint-strength: 13%;
+  --subject-share: 100%;
   --on-subject: #ffffff;
 
   --tap: 44px;
@@ -43,7 +44,8 @@
   --tabbar-h: 56px;
   --fab-size: 56px;
   --dot: 7px;
-  --content-max: 1240px;
+  --content-max: 1440px;
+  --page-pad: var(--space-4);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -53,13 +55,17 @@
   color-scheme: light dark;
 }
 
+@media (min-width: 768px) {
+  :root { --page-pad: var(--space-6); }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #16171a;
     --surface: #1e1f23;
     --ink: #ecebe7;
     --ink-soft: #a3a39d;
-    --ink-faint: #6d6e72;
+    --ink-faint: #85868b;
     --line: #2c2d32;
     --line-strong: #3d3e44;
     --accent: #ef5a52;
@@ -67,8 +73,12 @@
     --reward: #d9b65e;
     --reward-soft: #2b2617;
     --tint-strength: 24%;
+    --subject-share: 80%;
   }
 }
+
+/* Fachfarbe für Linien, Ringe und Punkte: im Dunkeln etwas heller, damit sie sich vom Grund abhebt. */
+[style*="--subject"] { --subject-line: color-mix(in srgb, var(--subject) var(--subject-share), var(--ink)); }
 
 /* ---------- Grundlagen ---------- */
 
@@ -108,7 +118,13 @@ button {
   min-width: var(--tap);
 }
 
+/* Bedienelemente wie in einer App: Langer Druck markiert keinen Text, schnelles Tippen zoomt nicht. */
+button, .check, .app-header, .toolbar, .tabbar { -webkit-user-select: none; user-select: none; }
+button, .check { touch-action: manipulation; }
+
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Bereiche, die nur per Programm den Fokus bekommen, wenn ihr fokussierter Inhalt verschwindet (ui.js). */
+[data-live]:focus { outline: none; }
 
 .muted { color: var(--ink-soft); }
 
@@ -141,12 +157,32 @@ button {
 .view {
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-4);
-  outline: none;
+  padding: var(--space-4) var(--page-pad);
 }
 
 .view-head { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
 .view-head h2 { font-size: var(--text-lg); }
+
+/* ---------- Hinweise über der Ansicht: Offengebliebenes, Sicherung ---------- */
+
+.notices { width: 100%; max-width: var(--content-max); margin: 0 auto; padding: 0 var(--page-pad); }
+.notices:empty { display: none; }
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  width: 100%;
+  min-height: var(--tap);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+@media (hover: hover) { button.notice:hover { color: var(--ink); } }
+.notice-text { flex: 1; min-width: 0; color: var(--ink); }
+.notice .btn { margin: 0; padding: 0 var(--space-3); }
 
 /* ---------- Kopfleiste: Umschalter, Pfeile, Heute ---------- */
 
@@ -159,9 +195,10 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
+  width: 100%;
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--page-pad);
   padding-top: max(var(--space-2), var(--safe-top));
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   -webkit-backdrop-filter: blur(12px);
@@ -192,7 +229,7 @@ button {
 }
 
 .pager { display: flex; align-items: center; gap: var(--space-1); order: 3; flex: 1 1 100%; justify-content: center; }
-.pager-label .label-short { display: none; }
+.label-short { display: none; }
 .pager-label {
   font-size: var(--text-md);
   min-width: 0;
@@ -203,7 +240,9 @@ button {
 }
 
 .icon-btn { display: inline-grid; place-items: center; border-radius: var(--radius); }
-.icon-btn:hover { background: var(--surface); }
+/* "hover" gilt nur mit Maus: Auf dem Touchscreen bliebe der Zustand nach dem Tippen stehen. Dort reagiert "active". */
+@media (hover: hover) { .icon-btn:hover { background: var(--surface); } }
+.icon-btn:active { background: var(--surface); }
 
 .btn {
   display: inline-flex;
@@ -217,10 +256,11 @@ button {
   font-size: var(--text-sm);
   background: var(--bg);
 }
-.btn:hover { background: var(--surface); }
-.btn:active { transform: translateY(1px); }
-.btn-primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn-primary:hover { background: var(--ink); opacity: 0.88; }
+@media (hover: hover) { .btn:hover { background: var(--surface); } }
+.btn:active { background: var(--surface); transform: translateY(1px); }
+.btn-primary, .btn-primary:active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn-primary:active { opacity: 0.88; }
+@media (hover: hover) { .btn-primary:hover { background: var(--ink); opacity: 0.88; } }
 .btn-quiet { border-color: transparent; color: var(--ink-soft); margin-right: auto; }
 .btn-today[aria-pressed="true"] { color: var(--ink-soft); }
 
@@ -252,7 +292,7 @@ button {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 1.5px solid var(--subject, var(--line-strong));
+  border: 1.5px solid var(--subject-line, var(--line-strong));
   color: transparent;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -292,7 +332,7 @@ button {
 }
 .entry-title { font-size: var(--text-sm); font-weight: 500; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
 .entry-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); font-size: var(--text-xs); color: var(--ink-soft); }
-.entry-time { font-variant-numeric: tabular-nums; color: var(--ink); }
+.entry-time { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 .is-done .entry-title, .is-done .block-title { text-decoration: line-through; color: var(--ink-soft); }
 
 /* ---------- Leere Zustände ---------- */
@@ -318,7 +358,7 @@ button {
   font-size: var(--text-sm);
   text-align: left;
 }
-.example:hover { border-color: var(--line-strong); }
+@media (hover: hover) { .example:hover { border-color: var(--line-strong); } }
 .example .icon { color: var(--ink-soft); }
 
 /* ---------- Monat ---------- */
@@ -351,7 +391,7 @@ button {
   border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
-.month-day:hover { background: var(--surface); }
+@media (hover: hover) { .month-day:hover { background: var(--surface); } }
 .month-day.is-outside { color: var(--ink-faint); background: color-mix(in srgb, var(--surface) 50%, var(--bg)); }
 .month-day.has-exam { box-shadow: inset 0 3px 0 var(--ink); }
 .month-day.has-exam.is-urgent { box-shadow: inset 0 3px 0 var(--accent); }
@@ -381,12 +421,13 @@ button {
   font-size: 0.7rem;
   line-height: 1.35;
   background: color-mix(in srgb, var(--subject) var(--tint-strength), var(--bg));
-  box-shadow: inset 2px 0 0 var(--subject);
+  box-shadow: inset 2px 0 0 var(--subject-line);
 }
 .chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chip.is-done { opacity: 0.5; }
 .chip.is-done span { text-decoration: line-through; }
-.chip.is-reward { color: var(--reward); background: var(--reward-soft); box-shadow: inset 2px 0 0 var(--reward); }
+.chip.is-reward { background: var(--reward-soft); box-shadow: inset 2px 0 0 var(--reward); }
+.chip.is-reward .icon { color: var(--reward); }
 .chip.is-urgent { box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px var(--accent); }
 .chip-more { font-size: var(--text-xs); color: var(--ink-soft); padding-left: 6px; }
 
@@ -395,6 +436,7 @@ button {
 /* ---------- Woche ---------- */
 
 .week-layout { display: grid; gap: var(--space-5); }
+.past-days { display: none; }
 
 .week-columns {
   display: grid;
@@ -403,8 +445,8 @@ button {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   border-left: 1px solid var(--line);
-  margin-inline: calc(-1 * var(--space-4));
-  padding-inline: var(--space-4);
+  margin-inline: calc(-1 * var(--page-pad));
+  padding-inline: var(--page-pad);
 }
 .week-day {
   display: flex;
@@ -434,6 +476,9 @@ button {
 .week-day.is-urgent .week-day-head { border-top-color: var(--accent); }
 .week-day.is-urgent .exam-mark { color: var(--accent); }
 
+/* In den schmalen Spalten rückt der Haken an den Rand; seine Tippfläche bleibt 44 × 44. */
+.week-day .check { margin: 0 -6px 0 calc(-1 * var(--space-2)); }
+
 .add-day {
   display: grid;
   place-items: center;
@@ -442,7 +487,7 @@ button {
   color: var(--ink-soft);
   border: 1px dashed transparent;
 }
-.add-day:hover { border-color: var(--line-strong); color: var(--ink); }
+@media (hover: hover) { .add-day:hover { border-color: var(--line-strong); color: var(--ink); } }
 
 .week-side {
   display: flex;
@@ -472,13 +517,16 @@ button {
   height: 100%;
   width: calc(var(--share) * 100%);
   border-radius: inherit;
-  background: var(--subject, var(--ink));
+  background: var(--subject-line, var(--ink));
 }
 .done-count strong { font-family: var(--font-head); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
 
+/* iPad quer und größer: alle sieben Tage nebeneinander, ohne zu wischen. */
+@media (min-width: 1000px) {
+  .week-columns { grid-auto-columns: minmax(132px, 1fr); margin-inline: 0; padding-inline: 0; }
+}
 /* Ab 1240 px zeigt die App-Seitenleiste (side.css) den Wochenüberblick; hier ausblenden. */
 @media (min-width: 1240px) {
-  .week-columns { grid-auto-columns: minmax(132px, 1fr); margin-inline: 0; padding-inline: 0; }
   .week .week-side { display: none; }
 }
 
@@ -503,6 +551,7 @@ button {
   position: relative;
   height: var(--height);
   margin: var(--space-3) 0 var(--space-6);
+  cursor: copy; /* Klick auf eine freie Stelle legt dort einen Eintrag an */
 }
 .timeline::before {
   /* Leitlinie wie bei einem Zeitstrahl */
@@ -552,6 +601,7 @@ button {
 }
 
 .block {
+  --edge: color-mix(in srgb, var(--subject) 35%, var(--bg));
   position: absolute;
   top: var(--top);
   height: var(--height);
@@ -559,27 +609,24 @@ button {
   width: calc((100% - var(--gutter) - 6px) / var(--cols) - 4px);
   display: flex;
   align-items: flex-start;
-  padding: 2px 0 2px 2px;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--subject) var(--tint-strength), var(--bg));
-  border: 1px solid color-mix(in srgb, var(--subject) 35%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--edge); /* nach innen, damit kurze Blöcke 44 px Tippfläche behalten */
+  container-type: inline-size;
   overflow: hidden;
 }
-.block { container-type: inline-size; scroll-margin-top: 150px; }
-.now-line { scroll-margin-top: 220px; }
-.block.is-reward { background: var(--reward-soft); border-color: color-mix(in srgb, var(--reward) 45%, var(--bg)); }
-.block.is-urgent { border-color: var(--accent); }
+.block.is-reward { --edge: color-mix(in srgb, var(--reward) 45%, var(--bg)); background: var(--reward-soft); }
+.block.is-urgent { --edge: var(--accent); }
 .block.is-done { opacity: 0.6; }
-.block .check { height: 40px; }
 
 .block-main {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
-  min-height: 40px;
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  padding: 4px;
+  padding: 7px 4px 4px 7px;
   text-align: left;
 }
 .block-icon {
@@ -600,14 +647,14 @@ button {
 /* Schmale Blöcke (Überschneidungen auf dem iPhone): Symbol weg, damit der Titel Platz hat. */
 @container (max-width: 170px) {
   .block-icon { display: none; }
-  .block-main { padding: 4px 0 4px 6px; }
+  .block-main { padding-right: 0; }
 }
 /* Sehr schmale Blöcke (drei Überschneidungen auf dem iPhone): Haken als Ecke oben rechts,
    Tippfläche bleibt 44 × 44, der Titel bekommt die volle Breite. */
 @container (max-width: 130px) {
-  .block .check { position: absolute; top: -6px; right: -8px; z-index: 1; }
+  .block .check { position: absolute; top: 0; right: 0; z-index: 1; place-items: start end; padding: 6px 6px 0 0; }
   .block .check-mark { width: 18px; height: 18px; }
-  .block-main { padding: 4px 18px 4px 6px; }
+  .block-main { padding-right: 22px; }
   .block-title { font-size: var(--text-xs); }
 }
 
@@ -637,14 +684,6 @@ button {
 @media (orientation: landscape) and (max-height: 500px) {
   .app-header { padding-block: var(--space-2); }
   .app-title { font-size: var(--text-lg); }
-}
-
-@media (min-width: 768px) {
-  .app-header, .view, .toolbar, .quick { padding-inline: var(--space-6); }
-  .week-columns { margin-inline: calc(-1 * var(--space-6)); padding-inline: var(--space-6); }
-}
-@media (min-width: 1240px) {
-  .week-columns { margin-inline: 0; padding-inline: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

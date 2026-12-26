@@ -2,23 +2,31 @@
 // Seitenleiste auf großen Bildschirmen, auf dem iPhone ganz oben als waagrechte Leiste.
 
 import { examCountdown, isUrgentExam, splitExams } from '../calendar.js';
-import { el, formatDayMonth, formatWeekdayShort, icon, subjectOf } from '../ui.js';
+import { studyProgress } from '../planning.js';
+import { el, formatDayShort, icon, longShort, subjectOf } from '../ui.js';
 
-function examCard(entry, { settings, today, now, isPast, actions }) {
+/** "Chemie · 2/6 Lernblöcke"; ohne geplante Blöcke nur das Fach. */
+function subjectLine(entry, subject, allEntries) {
+  const { done, total } = studyProgress(entry, allEntries);
+  return total > 0 ? `${subject.name} · ${done}/${total} Lernblöcke` : subject.name;
+}
+
+function examCard(entry, { settings, today, now, isPast, allEntries, actions }) {
   const subject = subjectOf(settings, entry.subject);
   const urgent = !isPast && isUrgentExam(entry, today);
   const classes = ['exam-card', urgent && 'is-urgent', isPast && 'is-past'].filter(Boolean).join(' ');
-  const when = [`${formatWeekdayShort(entry.date)} ${formatDayMonth(entry.date)}`, entry.time].filter(Boolean).join(' · ');
-  return el('li', {}, [
+  const day = formatDayShort(entry.date);
+  const time = entry.time ? ` · ${entry.time}` : '';
+  return el('li', { dataset: { key: entry.id } }, [
     el('button', {
       className: classes,
       style: { '--subject': subject.color },
-      attrs: { type: 'button', 'aria-label': `${entry.title}, ${subject.name}, ${when}, ${isPast ? 'vorbei' : `noch ${examCountdown(entry, now)}`}` },
+      attrs: { type: 'button', 'aria-label': `${entry.title}, ${subject.name}, ${day}${time}, ${isPast ? 'vorbei' : `noch ${examCountdown(entry, now)}`}` },
       on: { click: () => actions.openEntry(entry) },
     }, [
-      el('span', { className: 'exam-when', text: when }),
+      el('span', { className: 'exam-when' }, [day, el('span', { className: 'exam-time', text: time })]),
       el('span', { className: 'exam-title', text: entry.title }),
-      el('span', { className: 'exam-subject', text: subject.name }),
+      el('span', { className: 'exam-subject', text: isPast ? subject.name : subjectLine(entry, subject, allEntries) }),
       el('span', { className: 'exam-countdown' }, [
         urgent ? icon('flag', 'icon icon-sm') : null,
         isPast ? 'vorbei' : examCountdown(entry, now),
@@ -38,18 +46,17 @@ function emptyNote(hasPast, actions) {
 }
 
 /**
- * @param {{ exams: object[], settings: object, today: string, now: Date, showPast: boolean, actions: object }} context
+ * @param {{ exams: object[], allEntries: object[], settings: object, today: string, now: Date, showPastExams: boolean, actions: object, onTogglePastExams: () => void }} context
  */
-export function renderExams({ exams, settings, today, now, showPast, actions }) {
+export function renderExams({ exams, allEntries, settings, today, now, showPastExams: showPast, actions, onTogglePastExams }) {
   const { upcoming, past } = splitExams(exams, now);
-  const cardContext = { settings, today, now, actions };
+  const cardContext = { settings, today, now, allEntries, actions };
   const pastToggle = past.length
     ? el('button', {
       className: 'btn btn-quiet exams-toggle',
       attrs: { type: 'button', 'aria-expanded': showPast },
-      text: showPast ? 'Vergangene ausblenden' : `Vergangene anzeigen (${past.length})`,
-      on: { click: actions.togglePastExams },
-    })
+      on: { click: onTogglePastExams },
+    }, showPast ? longShort('Vergangene ausblenden', 'aus\u00ADblenden') : longShort(`Vergangene anzeigen (${past.length})`, `${past.length} vorbei`))
     : null;
   return el('section', { className: 'exams', attrs: { 'aria-labelledby': 'exams-title' } }, [
     el('header', { className: 'exams-head' }, [el('h2', { attrs: { id: 'exams-title' }, text: 'Prüfungen' }), pastToggle]),

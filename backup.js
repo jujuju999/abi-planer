@@ -2,14 +2,16 @@
 // Beim Import gewinnt je id der neuere Stand nach `updated`; Einstellungen werden nur übernommen,
 // wenn auf diesem Gerät noch die Standardwerte stehen (z. B. neues iPhone).
 
-import { DEFAULT_SETTINGS, mergeSettings, validateEntry, validateSettings } from './db.js';
+import { DEFAULT_SETTINGS, ENTRY_FIELDS, mergeSettings, pickFields, validateEntry, validateSettings } from './db.js';
 
 export const BACKUP_FORMAT = 'abi-planer-backup';
 export const BACKUP_VERSION = 1;
 
-// Nur diese Felder kommen aus einer Datei in die Datenbank (Datenmodell aus CLAUDE.md).
-const ENTRY_FIELDS = Object.freeze(['id', 'date', 'title', 'subject', 'kind', 'time', 'dur', 'prio', 'done', 'note', 'created', 'updated']);
 const SETTINGS_FIELDS = Object.freeze(Object.keys(DEFAULT_SETTINGS));
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+const REMIND_FROM_ENTRIES = 10;
+const REMIND_AFTER_WEEKS = 4;
 
 /** @returns {{ format: string, version: number, exported: string, settings: object, entries: object[] }} */
 export function createBackup({ entries, settings, now }) {
@@ -18,19 +20,18 @@ export function createBackup({ entries, settings, now }) {
 
 export const backupFileName = (today) => `abi-planer-${today}.json`;
 
-const pick = (source, fields) => Object.fromEntries(fields.filter((key) => key in source).map((key) => [key, source[key]]));
 const timestamp = (value) => (Number.isFinite(value) ? value : 0);
 
 /** Eintrag aus der Datei säubern; null, wenn er ungültig ist. */
 function cleanEntry(raw) {
   if (raw === null || typeof raw !== 'object') return null;
-  const entry = { ...pick(raw, ENTRY_FIELDS), created: timestamp(raw.created), updated: timestamp(raw.updated) };
+  const entry = { ...pickFields(raw, ENTRY_FIELDS), created: timestamp(raw.created), updated: timestamp(raw.updated) };
   return validateEntry(entry).length === 0 ? entry : null;
 }
 
 function cleanSettings(raw) {
   if (raw === null || typeof raw !== 'object') return null;
-  const settings = mergeSettings(pick(raw, SETTINGS_FIELDS));
+  const settings = mergeSettings(pickFields(raw, SETTINGS_FIELDS));
   return validateSettings(settings).length === 0 ? settings : null;
 }
 
@@ -83,6 +84,20 @@ const sameSettings = (a, b) => JSON.stringify(mergeSettings(a)) === JSON.stringi
 export function adoptSettings(local, incoming) {
   if (!incoming || validateSettings(mergeSettings(incoming)).length > 0) return false;
   return sameSettings(local, DEFAULT_SETTINGS) && !sameSettings(incoming, DEFAULT_SETTINGS);
+}
+
+/**
+ * Text der Erinnerung an die Sicherung oder null. Die Daten liegen nur auf dem Gerät, darum lohnt sie sich ab ein paar Einträgen.
+ * @param {{ entries: object[], lastBackup: number, snoozedUntil: number, now: number }} status Zeitpunkte in ms, 0 = noch nie
+ */
+export function backupReminder({ entries, lastBackup, snoozedUntil, now }) {
+  if (entries.length < REMIND_FROM_ENTRIES || now < snoozedUntil) return null;
+  if (!lastBackup) {
+    const oldest = Math.min(...entries.map((entry) => entry.created));
+    return now - oldest >= WEEK_MS ? 'Du hast deine Einträge noch nie gesichert.' : null;
+  }
+  const weeks = Math.floor((now - lastBackup) / WEEK_MS);
+  return weeks >= REMIND_AFTER_WEEKS ? `Deine letzte Sicherung ist ${weeks} Wochen her.` : null;
 }
 
 /** Kurze Zeilen für das Ergebnis-Fenster nach dem Import. */

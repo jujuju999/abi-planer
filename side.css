@@ -11,14 +11,14 @@
   gap: var(--space-2) var(--space-4);
   max-width: var(--content-max);
   margin: 0 auto;
-  padding: var(--space-5) var(--space-4) var(--space-3);
+  padding: var(--space-5) var(--page-pad) var(--space-3);
 }
 .header-main { grid-area: main; min-width: 0; }
 .app-title { font-size: var(--text-xl); }
 .app-date { margin-top: var(--space-1); color: var(--ink-soft); font-size: var(--text-sm); white-space: nowrap; }
 .header-actions { grid-area: settings; display: flex; }
 .header-actions .icon-btn { width: var(--tap); height: var(--tap); color: var(--ink-soft); }
-.header-actions .icon-btn:hover { color: var(--ink); }
+@media (hover: hover) { .header-actions .icon-btn:hover { color: var(--ink); } }
 
 .countdown { grid-area: countdown; text-align: right; }
 .countdown-value {
@@ -30,20 +30,9 @@
 }
 .countdown small { display: block; font-size: var(--text-xs); color: var(--ink-soft); white-space: nowrap; }
 
-/* iPhone: Countdown als eigene Zeile unter Titel und Einstellungen. */
-@media (max-width: 599px) {
-  .app-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "main settings" "countdown countdown";
-  }
-  .header-actions { align-self: start; }
-  .countdown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); text-align: left; }
-  .countdown:empty { display: none; }
-}
-
 /* ---------- Prüfungen ---------- */
 
-.side { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-4) var(--space-3); }
+.side { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--page-pad) var(--space-3); }
 .side-extra { display: none; }
 
 .exams-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-2); min-height: var(--tap); }
@@ -72,12 +61,12 @@
   min-height: var(--tap);
   padding: var(--space-3);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--subject);
+  border-left: 4px solid var(--subject-line);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--subject) 7%, var(--bg));
   text-align: left;
 }
-.exam-card:hover { border-color: var(--line-strong); border-left-color: var(--subject); }
+@media (hover: hover) { .exam-card:hover { border-color: var(--line-strong); border-left-color: var(--subject-line); } }
 .exam-when { font-size: var(--text-xs); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .exam-title { font-weight: 600; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
 .exam-subject { font-size: var(--text-xs); color: var(--ink-soft); }
@@ -92,7 +81,7 @@
   white-space: nowrap;
 }
 /* Rot nur für Prüfungen in weniger als 7 Tagen. */
-.exam-card.is-urgent { border-color: var(--accent); border-left-color: var(--subject); background: var(--accent-soft); }
+.exam-card.is-urgent { border-color: var(--accent); border-left-color: var(--subject-line); background: var(--accent-soft); }
 .exam-card.is-urgent .exam-countdown { color: var(--accent); }
 .exam-card.is-past { background: var(--surface); border-left-color: var(--line-strong); }
 .exam-card.is-past .exam-title, .exam-card.is-past .exam-countdown { color: var(--ink-soft); }
@@ -105,22 +94,19 @@
 
 /* ---------- Große Bildschirme: Seitenleiste rechts ---------- */
 
-@media (min-width: 768px) {
-  .side { padding-inline: var(--space-6); }
-}
-
 @media (min-width: 1240px) {
   .app {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 272px;
-    grid-template-rows: auto auto auto auto 1fr;
-    grid-template-areas: "header header" "hint hint" "quick side" "toolbar side" "view side";
+    grid-template-rows: auto auto auto auto auto 1fr;
+    grid-template-areas: "header header" "hint hint" "quick side" "toolbar side" "notices side" "view side";
     max-width: var(--content-max);
     margin: 0 auto;
   }
   .app-header { grid-area: header; width: 100%; }
   .quick { grid-area: quick; width: 100%; padding-right: 0; }
   .toolbar { grid-area: toolbar; padding-right: 0; }
+  .notices { grid-area: notices; width: 100%; padding-right: 0; }
   .view { grid-area: view; width: 100%; padding-right: 0; }
   .side {
     grid-area: side;

@@ -1,297 +1,78 @@
-// Reine Funktionen: Datum/Uhrzeit und die Schnelleingabe (deutscher Freitext -> Einträge).
-// Kein DOM, kein Speicher: alles hier ist testbar.
+// Schnelleingabe: deutscher Freitext -> Einträge. Reine Funktionen, kein DOM, kein Speicher.
+// Die Muster stehen in parser-rules.js, die Datums-Helfer in dates.js.
+//
+// Ablauf: Text -> Sätze -> Teile ("… und am Freitag …") -> je Teil Ausdrücke herausschneiden:
+// wichtig, "in 30 Minuten", Zeitspanne, Uhrzeit, Dauer, Tageszeit, Wiederholung und Datum, "um 16". Der Rest wird der Titel.
 
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+import { addDays, addMonths, daysBetween, isWorkday, toISODate, toTime } from './dates.js';
+import {
+  BARE_TIME_RULES, DATE_RULES, DAYPART_RULES, DURATION_RULES, EDGE_DATE_RULES, END, HOLIDAY_NAME_RULES, PART_SEPARATORS, PRIO,
+  RANGE_RULES, RELATIVE_RULES, REPEAT_RULES, START, TIME_RULES, UNTIL, UNTIL_ABI, detectKind, detectSubject, prepareSentence,
+  resolveTime, subjectRules, weekdayFrom, wordRe,
+} from './parser-rules.js';
 
-const pad2 = (n) => String(n).padStart(2, '0');
-
-/** Date -> "YYYY-MM-DD" in lokaler Zeit. */
-export function toISODate(date) {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
-
-/** "YYYY-MM-DD" -> Date (lokal, 00:00) oder null, wenn ungültig (auch 2027-02-30). */
-export function parseISODate(text) {
-  const match = ISO_DATE.exec(text ?? '');
-  if (!match) return null;
-  const [year, month, day] = match.slice(1).map(Number);
-  const date = new Date(year, month - 1, day);
-  const isReal = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
-  return isReal ? date : null;
-}
-
-export function isISODate(text) {
-  return parseISODate(text) !== null;
-}
-
-/** "HH:MM" im 24-Stunden-Format. */
-export function isTime(text) {
-  return TIME.test(text ?? '');
-}
-
-/** Ganze Kalendertage von `fromIso` bis `toIso` (negativ, wenn `toIso` davor liegt). Sommerzeit-sicher. */
-export function daysBetween(fromIso, toIso) {
-  const toUtc = (iso) => {
-    const d = parseISODate(iso);
-    if (!d) throw new Error(`Ungültiges Datum: ${iso}`);
-    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-  };
-  return Math.round((toUtc(toIso) - toUtc(fromIso)) / MS_PER_DAY);
-}
-
-export function addDays(iso, days) {
-  const date = parseISODate(iso);
-  if (!date) throw new Error(`Ungültiges Datum: ${iso}`);
-  return toISODate(new Date(date.getFullYear(), date.getMonth(), date.getDate() + days));
-}
-
-/** Montag der Woche, in der `iso` liegt. */
-export function startOfWeek(iso) {
-  const date = parseISODate(iso);
-  if (!date) throw new Error(`Ungültiges Datum: ${iso}`);
-  const offsetFromMonday = (date.getDay() + 6) % 7;
-  return addDays(iso, -offsetFromMonday);
-}
-
-/** "Montag, 14. Dezember 2026" */
-export function formatDateLong(iso) {
-  const date = parseISODate(iso);
-  if (!date) return '';
-  return new Intl.DateTimeFormat('de-DE', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  }).format(date);
-}
-
-// =====================================================================
-// Schnelleingabe: deutscher Freitext -> Einträge
-// =====================================================================
-// Ablauf je Satz: wichtig -> Zeitspanne -> Uhrzeit -> Dauer -> Tageszeit -> Datum -> "um 16".
-// Jeder gefundene Ausdruck wird aus dem Text entfernt; was übrig bleibt, wird der Titel.
-// Wortgrenzen mit Unicode-Lookarounds statt \b, weil \b keine Umlaute kennt.
-
-const WORD_CHAR = '[\\p{L}\\p{N}]';
-const START = `(?<!${WORD_CHAR})`;
-const END = `(?!${WORD_CHAR})`;
-const wordRe = (source, flags = 'iu') => new RegExp(`${START}(?:${source})${END}`, flags);
-
-const NUMBER_WORDS = Object.freeze({
-  ein: 1, eine: 1, einen: 1, einem: 1, einer: 1, zwei: 2, drei: 3, vier: 4, fünf: 5,
-  sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10,
-});
-const NUMBER_WORD = Object.keys(NUMBER_WORDS).sort((a, b) => b.length - a.length).join('|');
-const toNumber = (text) => NUMBER_WORDS[text.toLowerCase()] ?? Number(text);
-
-const WEEKDAYS = Object.freeze(['montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonntag']);
-const WEEKDAY = [...WEEKDAYS, 'sonnabend'].join('|');
-const weekdayIndex = (name) => (name.toLowerCase() === 'sonnabend' ? 5 : WEEKDAYS.indexOf(name.toLowerCase()));
-const weekdayOf = (iso) => (parseISODate(iso).getDay() + 6) % 7; // Montag = 0
-
-const MONTHS = Object.freeze([
-  ['januar', 'jan'], ['februar', 'feb'], ['märz', 'maerz', 'mär'], ['april', 'apr'], ['mai'],
-  ['juni', 'jun'], ['juli', 'jul'], ['august', 'aug'], ['september', 'sept', 'sep'],
-  ['oktober', 'okt'], ['november', 'nov'], ['dezember', 'dez'],
-]);
-const MONTH = MONTHS.flat().join('|');
-const monthNumber = (name) => MONTHS.findIndex((names) => names.includes(name.toLowerCase())) + 1;
-
-// ---------- Datum ----------
-
-const isoFrom = (year, month, day) => {
-  const iso = `${year}-${pad2(month)}-${pad2(day)}`;
-  return isISODate(iso) ? iso : null;
-};
-
-const fullYear = (text) => (text.length === 2 ? 2000 + Number(text) : Number(text));
-
-/** Tag + Monat ohne Jahr: dieses Jahr, liegt es schon zurück, das nächste mögliche. */
-function nextDayMonth(day, month, today) {
-  const year = parseISODate(today).getFullYear();
-  const candidates = [0, 1, 2, 3, 4].map((offset) => isoFrom(year + offset, month, day));
-  return candidates.find((iso) => iso !== null && iso >= today) ?? null;
-}
-
-/** Nur Tag ("am 20."): dieser Monat, liegt er schon zurück, der nächste Monat mit diesem Tag. */
-function nextDayOfMonth(day, today) {
-  const base = parseISODate(today);
-  const candidates = Array.from({ length: 13 }, (_, offset) => {
-    const first = new Date(base.getFullYear(), base.getMonth() + offset, 1);
-    return isoFrom(first.getFullYear(), first.getMonth() + 1, day);
-  });
-  return candidates.find((iso) => iso !== null && iso >= today) ?? null;
-}
-
-/** Nächster genannter Wochentag, nie heute. */
-const nextWeekday = (today, index) => addDays(today, ((index - weekdayOf(today) + 7) % 7) || 7);
-
-const nextWeekMonday = (today) => addDays(startOfWeek(today), 7);
-
-/** Wochenende = Samstag; ist schon Wochenende, dann heute. */
-const weekendDate = (today) => (weekdayOf(today) >= 5 ? today : addDays(today, 5 - weekdayOf(today)));
-
-const DATE_PREP = '(?:(?:bis\\s+)?(?:am|an|ab|zum|für|vom)\\s+)?';
-const NEXT_WEEK = '(?:in\\s+der\\s+)?nächste[nr]?\\s+woche';
-
-const DATE_RULES = Object.freeze([
-  { re: wordRe(`${DATE_PREP}(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4}|\\d{2})`),
-    resolve: (m) => isoFrom(fullYear(m[3]), Number(m[2]), Number(m[1])) },
-  { re: wordRe(`${DATE_PREP}(\\d{1,2})\\.(\\d{1,2})\\.?`),
-    resolve: (m, today) => nextDayMonth(Number(m[1]), Number(m[2]), today) },
-  { re: wordRe(`${DATE_PREP}(\\d{1,2})\\.?\\s*(${MONTH})\\.?(?:\\s+(\\d{4}))?`),
-    resolve: (m, today) => (m[3]
-      ? isoFrom(Number(m[3]), monthNumber(m[2]), Number(m[1]))
-      : nextDayMonth(Number(m[1]), monthNumber(m[2]), today)) },
-  { re: wordRe(`in\\s+(\\d{1,3}|${NUMBER_WORD})\\s+(tagen|tag|wochen|woche)`),
-    resolve: (m, today) => addDays(today, toNumber(m[1]) * (m[2].toLowerCase().startsWith('w') ? 7 : 1)) },
-  // "Mittwoch nächste Woche" vor "nächste Woche [Mittwoch]", sonst bleibt der Wochentag liegen.
-  { re: wordRe(`(?:am\\s+)?(${WEEKDAY})\\s+${NEXT_WEEK}`),
-    resolve: (m, today) => addDays(nextWeekMonday(today), weekdayIndex(m[1])) },
-  { re: wordRe(`${NEXT_WEEK}(?:\\s+(?:am\\s+)?(${WEEKDAY}))?`),
-    resolve: (m, today) => addDays(nextWeekMonday(today), m[1] ? weekdayIndex(m[1]) : 0) },
-  { re: wordRe(`(?:(?:am|an|diesen|diesem|kommenden|nächsten|nächster)\\s+)?(${WEEKDAY})`),
-    resolve: (m, today) => nextWeekday(today, weekdayIndex(m[1])) },
-  { re: wordRe('übermorgen'), resolve: (m, today) => addDays(today, 2) },
-  { re: wordRe('morgen'), resolve: (m, today) => addDays(today, 1) },
-  { re: wordRe('heute'), resolve: (m, today) => today },
-  { re: wordRe('(?:(?:am|übers|zum)\\s+)?wochenende'), resolve: (m, today) => weekendDate(today) },
-  { re: wordRe('(?:(?:bis\\s+)?(?:am|zum)|ab\\s+dem)\\s+(\\d{1,2})\\.'),
-    resolve: (m, today) => nextDayOfMonth(Number(m[1]), today) },
-]);
-
-// ---------- Uhrzeit, Tageszeit, Dauer ----------
-
-const toTime = (hours, minutes = 0) => (hours <= 23 && minutes <= 59 ? `${pad2(hours)}:${pad2(minutes)}` : null);
-const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const MINUTES_PER_DAY = 24 * 60;
-
-function timeRange(m) {
-  const start = toTime(Number(m[1]), Number(m[2] ?? 0));
-  const end = toTime(Number(m[3]), Number(m[4] ?? 0));
-  if (!start || !end) return null;
-  const dur = (toMinutes(end) - toMinutes(start) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  return { time: start, dur };
-}
-
-const HOUR = '(\\d{1,2})';
-const RANGE_RULES = Object.freeze([
-  { re: wordRe(`(?:von|zwischen)\\s+${HOUR}(?::(\\d{2}))?(?:\\s*uhr)?\\s*(?:bis|und|-|–)\\s*${HOUR}(?::(\\d{2}))?(?:\\s*uhr)?`),
-    resolve: timeRange },
-  { re: wordRe(`${HOUR}(?::(\\d{2}))?(?:\\s*uhr)?\\s*(?:bis|-|–)\\s*${HOUR}(?::(\\d{2}))?\\s*uhr`),
-    resolve: timeRange },
-]);
-
-const TIME_PREP = '(?:(?:um|gegen|ab)\\s+)?';
-const clockTime = (m) => toTime(Number(m[1]), Number(m[2] ?? 0));
-const TIME_RULES = Object.freeze([
-  { re: wordRe(`${TIME_PREP}${HOUR}[:.](\\d{2})\\s*uhr`), resolve: clockTime },
-  { re: wordRe(`${TIME_PREP}${HOUR}:(\\d{2})`), resolve: clockTime },
-  { re: wordRe(`${TIME_PREP}${HOUR}\\s*uhr`), resolve: clockTime },
-]);
-// "um 16" ohne "Uhr" erst ganz am Ende, damit es nicht mit Datum oder Dauer kollidiert.
-const BARE_TIME_RULES = Object.freeze([
-  { re: wordRe(`(?:um|gegen)\\s+${HOUR}(?!\\s*(?:tag|woche|minute|stunde|min|std|h)\\p{L}*)`), resolve: clockTime },
-]);
-
-const DAYPART_RULES = Object.freeze([
-  { re: wordRe('morgens|frühmorgens|früh|am\\s+morgen'), resolve: () => 8 },
-  { re: wordRe('(?:am\\s+)?nachmittags?'), resolve: () => 15 },
-  { re: wordRe('(?:am\\s+)?abends?'), resolve: () => 19 },
-]);
-
-/** Tageszeit setzt die Uhrzeit, wenn keine genannt ist; "um 8 abends" wird zu 20:00. */
-function combineTime(clock, daypartHour) {
-  if (!clock) return daypartHour === null ? '' : toTime(daypartHour);
-  const hours = Number(clock.slice(0, 2));
-  const isAfternoon = daypartHour !== null && daypartHour >= 12 && hours < 12;
-  return isAfternoon ? toTime(hours + 12, Number(clock.slice(3))) : clock;
-}
-
-const DUR_PREP = '(?:(?:für|ca\\.?|circa|etwa|ungefähr|insgesamt)\\s+)?';
-const DURATION_RULES = Object.freeze([
-  { re: wordRe(`${DUR_PREP}(?:eine\\s+)?halbe\\s+stunde`), resolve: () => 30 },
-  { re: wordRe(`${DUR_PREP}(?:eine\\s+)?viertelstunde`), resolve: () => 15 },
-  { re: wordRe(`${DUR_PREP}(?:anderthalb|eineinhalb)\\s+stunden?`), resolve: () => 90 },
-  { re: wordRe(`${DUR_PREP}(\\d+(?:[.,]\\d+)?)\\s*(?:stunden|stunde|std\\.?|h)`),
-    resolve: (m) => Math.round(Number(m[1].replace(',', '.')) * 60) },
-  { re: wordRe(`${DUR_PREP}(\\d+)\\s*(?:minuten|minute|min\\.?)`), resolve: (m) => Number(m[1]) },
-  { re: wordRe(`${DUR_PREP}(${NUMBER_WORD})\\s+stunden?`), resolve: (m) => toNumber(m[1]) * 60 },
-]);
-
-// ---------- Wichtig, Fach, Art ----------
-
-const PRIO = 'auf\\s+jeden\\s+fall|unbedingt|wichtig\\p{L}*|dringend\\p{L}*';
-
-const SUBJECT_KEYWORDS = Object.freeze({
-  deutsch: 'deutsch',
-  englisch: 'englisch\\p{L}*|engl',
-  erdkunde: 'erdkunde\\p{L}*|geo|geographie|geografie',
-  mathe: 'mathe\\p{L}*',
-  chemie: 'chemie\\p{L}*',
-  informatik: 'informatik\\p{L}*|info',
-  geschichte: 'geschicht\\p{L}*',
-  sozialkunde: 'sozialkunde\\p{L}*|sozi|sowi|politik',
-  biologie: 'biologie\\p{L}*|bio',
-});
-
-const KIND_KEYWORDS = Object.freeze([
-  ['lernen', 'lern(?:en|e|t|st)?|wiederhol(?:en|e|t|st)?|üb(?:en|e|t|st)|pauken'],
-  ['klausur', 'klausur\\p{L}*|kursarbeit\\p{L}*|klassenarbeit\\p{L}*|\\p{L}*prüfung\\p{L}*|abi|abitur'],
-  ['belohnung', 'kino|zock\\p{L}*|chill\\p{L}*|belohnung\\p{L}*'],
-  ['termin', '\\p{L}*arzt\\p{L}*|\\p{L}*ärztin|schicht\\p{L}*|arbeit|arbeiten|gym|termin\\p{L}*'],
-].map(([kind, source]) => Object.freeze({ kind, re: wordRe(source) })));
-
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** Stichwörter je Fach; Fächer aus den Einstellungen werden zusätzlich über ihren Namen erkannt. */
-function subjectRules(subjects = []) {
-  const byName = subjects.map(({ id, name }) => [id, escapeRegExp(name.replace(/\s*\(LK\)\s*/i, '').trim())]);
-  const merged = [...Object.entries(SUBJECT_KEYWORDS), ...byName].filter(([, source]) => source !== '');
-  return merged.map(([id, source]) => ({ id, re: wordRe(source) }));
-}
-
-function detectSubject(text, rules) {
-  const hits = rules
-    .map(({ id, re }) => ({ id, index: re.exec(text)?.index ?? -1 }))
-    .filter(({ index }) => index >= 0)
-    .sort((a, b) => a.index - b.index);
-  return hits[0]?.id ?? 'sonstiges';
-}
-
-const detectKind = (text) => KIND_KEYWORDS.find(({ re }) => re.test(text))?.kind ?? 'aufgabe';
-
-// ---------- Titel ----------
-
-const FILLER = wordRe(
-  'ich|muss|musst|müssen|noch|bitte|mal|dann|danach|sollte|soll|will|möchte|werde|gerne?|endlich|auch|mir|mich',
-  'giu',
-);
-const EDGE_NOISE = /^[\s,;:.\-–!?]+|[\s,;:.\-–!?]+$/gu;
-const EDGE_JOINERS = new RegExp(`^(?:und|außerdem|sowie)${END}\\s*|\\s*${START}und$`, 'iu');
-
-function cleanTitle(text) {
-  const words = text.replace(FILLER, ' ').replace(/\s+/gu, ' ').replace(/\s+([,;:.!?])/gu, '$1');
-  const trimmed = words.replace(EDGE_NOISE, '').replace(EDGE_JOINERS, '').replace(EDGE_NOISE, '');
-  return trimmed.charAt(0).toLocaleUpperCase('de-DE') + trimmed.slice(1);
-}
+const RELATIVE_STEP_MINUTES = 5;
+const HALF_YEAR_DAYS = 183;
 
 // ---------- Text in Sätze teilen ----------
 
-const ABBREVIATIONS = 'ca|bzw|usw|etc|evtl|nr|std|min|z\\.b|d\\.h';
-const SENTENCE_END = new RegExp(
-  `(?<![\\p{N}\\s])(?<!${START}(?:${ABBREVIATIONS}))[.!?;]+(?=\\s|$)`, 'giu',
-);
-const SPLIT_WORDS = wordRe('außerdem|zudem', 'giu');
-const AND_BEFORE_DATE = new RegExp(
-  `\\s+und\\s+(?=(?:am|morgen|übermorgen|heute|nächste[nrs]?|${WEEKDAY})${END}|in\\s+\\S+\\s+(?:tag|woche)|\\d{1,2}\\.)`,
-  'giu',
-);
+// Nach diesen Wörtern beendet ein Punkt keinen Satz. "Fr.", "So." usw. und "max." nur in dieser Schreibweise.
+const ABBREVIATIONS = new Set([
+  'ca', 'bzw', 'usw', 'etc', 'evtl', 'nr', 'std', 'min', 'z.b', 'd.h', 'u.a', 'o.ä', 'u.ä', 'v.chr', 'n.chr', 'kap', 'aufg', 'abb', 'bd', 'bsp',
+  'dr', 'prof', 'hr', 'str', 'vgl', 'ggf', 'inkl', 'tel', 'dt', 'engl', 'jh',
+]);
+const EXACT_ABBREVIATIONS = new Set(['max', 'mind', 'Fr', 'St', 'Mo', 'Di', 'Mi', 'Do', 'Sa', 'So']);
+const SPACED_ABBREVIATION = /(?<!\p{L})([zduovn])\.\s(b|h|a|ä|chr)\./giu;
+const MAX_DAY = 31;
+
+/** Beendet der Punkt nach `before` den Satz? Nicht nach "18.", "Dr." oder "S. 45", wohl aber nach "15:30" und "2026". */
+function endsSentence(before, after) {
+  const word = /[\p{L}\p{N}.:]+$/u.exec(before)?.[0] ?? '';
+  if (/\d:\d{2}$/u.test(word)) return true;
+  const number = /\d+$/u.exec(word)?.[0];
+  if (number) return Number(number) > MAX_DAY;
+  if (/^s$/iu.test(word)) return !/^\s*\d/u.test(after);
+  return !ABBREVIATIONS.has(word.toLowerCase()) && !EXACT_ABBREVIATIONS.has(word);
+}
+
+function splitBlock(block) {
+  const marks = [...block.matchAll(/[.!?;]+(?=\s|$)/gu)]
+    .filter((m) => m[0] !== '.' || endsSentence(block.slice(0, m.index), block.slice(m.index + 1)));
+  const starts = [0, ...marks.map((m) => m.index + m[0].length)];
+  const ends = [...marks.map((m) => m.index), block.length];
+  return starts.map((start, i) => block.slice(start, ends[i]));
+}
+
+const clean = (parts) => parts.map((part) => part.trim()).filter((part) => part !== '');
 
 export function splitSentences(text) {
-  return [/\n+/u, SENTENCE_END, SPLIT_WORDS, AND_BEFORE_DATE]
-    .reduce((parts, separator) => parts.flatMap((part) => part.split(separator)), [String(text ?? '')])
-    .map((part) => part.trim())
-    .filter((part) => part !== '');
+  const normalized = String(text ?? '').normalize('NFC').replace(SPACED_ABBREVIATION, '$1.$2.');
+  return clean(normalized.split(/\n+/u).flatMap(splitBlock));
+}
+
+/** Teile eines Satzes, die je ein eigener Eintrag sein können: "Morgen Mathe üben | am Freitag Kino". */
+const splitParts = (sentence) => clean(PART_SEPARATORS.reduce(
+  (parts, separator) => parts.flatMap((part) => part.trim().split(separator)), [prepareSentence(sentence)],
+));
+
+// ---------- Titel ----------
+
+const VERB = '(?:habe|hab|haben|schreibe|schreiben|gehe|geh|gehen)';
+const SPOKEN = wordRe(`(?:(?:ich|wir)\\s+${VERB}|${VERB}\\s+(?:ich|wir))(?:\\s+(?:eine[nmrs]?|ein))?`, 'giu');
+const FILLER = wordRe(
+  'ich|muss|musst|müssen|noch|bitte|(?<!\\d\\s?)mal|dann|danach|sollte|soll|will|möchte|werde|gerne?|endlich|auch|mir|mich',
+  'giu',
+);
+const EDGE_NOISE = /^[\s,;:.\-–!?]+|[\s,;:.\-–!?]+$/gu;
+// Nur kleingeschrieben: "Bis Montag das Referat" -> "Referat", aber "Die Räuber lesen" bleibt.
+const LEADING_ARTICLE = /^(?:der|die|das|den|dem|ein|eine[nmr]?)\s+(?=\S)/u;
+const EDGE_JOINERS = new RegExp(`^(?:und|außerdem|sowie)${END}\\s*|\\s*${START}und$`, 'iu');
+
+function cleanTitle(text) {
+  const words = text.replace(/\s+/gu, ' ').replace(SPOKEN, ' ').replace(FILLER, ' ').replace(/\s+/gu, ' ').replace(/\s+([,;:.!?])/gu, '$1');
+  const trimmed = words.replace(EDGE_NOISE, '').replace(EDGE_JOINERS, '').replace(EDGE_NOISE, '').replace(LEADING_ARTICLE, '');
+  return trimmed.charAt(0).toLocaleUpperCase('de-DE') + trimmed.slice(1);
 }
 
 // ---------- Ausdrücke herausschneiden ----------
@@ -325,59 +106,195 @@ function extractPrio(text) {
   return { value: prio, rest: prio ? text.replace(wordRe(PRIO, 'giu'), ' ') : text };
 }
 
-// ---------- Satz -> Eintrag ----------
+// ---------- Tage: ein Datum, ein Zeitraum oder eine Wiederholung ----------
 
-function parseSentence(sentence, { today, lastDate, rules }) {
-  const prio = extractPrio(sentence);
-  const range = extractFirst(prio.rest, RANGE_RULES);
+const without = (text, from, to) => `${text.slice(0, from)} ${text.slice(to)}`;
+
+/** Datum, das den Text beginnt (edge "start") oder beendet ("end"), mit seiner Stelle im Text; sonst null. */
+function dateAtEdge(text, today, edge) {
+  for (const { re, resolve } of EDGE_DATE_RULES) {
+    const match = re.exec(text);
+    const from = match?.index;
+    const to = match && from + match[0].length;
+    if (!match || (edge === 'start' ? from !== 0 : to !== text.length)) continue;
+    const value = resolve(match, today);
+    if (value) return { value, from, to };
+  }
+  return null;
+}
+
+/** Hat ein Zeitraum schon begonnen ("vom 10.12. bis 8.1." am 14.12.), liegt sein Anfang zurück und nicht erst im nächsten Jahr. */
+const hasBegun = (first, last, today) => daysBetween(today, first) > HALF_YEAR_DAYS && last < first;
+
+/** "Montag bis Freitag", "vom 21.12. bis 23.12.": Beide Tage stehen direkt am "bis". */
+function extractSpan(text, today) {
+  for (const { 0: until, index } of text.matchAll(UNTIL)) {
+    const tail = index + until.length;
+    const first = dateAtEdge(text.slice(0, index), today, 'end');
+    const last = first && dateAtEdge(text.slice(tail), today, 'start');
+    if (!last) continue;
+    const date = hasBegun(first.value, last.value, today) ? addMonths(first.value, -12) : first.value;
+    const end = dateAtEdge(text.slice(tail), date, 'start').value;
+    if (end > date) return { date, until: end, rest: without(text, first.from, tail + last.to) };
+  }
+  return null;
+}
+
+/** Ende einer Wiederholung ("bis zum 20.1."), gerechnet ab ihrem ersten Tag; "bis zum Abi" ist der Standard und bleibt leer. */
+function extractRepeatEnd(text, today) {
+  const abi = UNTIL_ABI.exec(text);
+  if (abi) return { endAfter: () => '', rest: cut(text, abi) };
+  for (const { 0: until, index } of text.matchAll(UNTIL)) {
+    const tail = index + until.length;
+    const last = dateAtEdge(text.slice(tail), today, 'start');
+    if (last) return { endAfter: (date) => dateAtEdge(text.slice(tail), date, 'start').value, rest: without(text, index, tail + last.to) };
+  }
+  return { endAfter: () => '', rest: text };
+}
+
+const nextWorkday = (iso) => (isWorkday(iso) ? iso : nextWorkday(addDays(iso, 1)));
+
+/** Erster Tag einer Wiederholung; `start` ist der genannte Beginn ("ab Januar") oder null. */
+function firstDay({ key, weekday }, start, today) {
+  if (weekday !== null) return weekdayFrom(start ?? addDays(today, 1), weekday);
+  return key === 'workday' ? nextWorkday(start ?? today) : start;
+}
+
+/** @returns {{ date: string|null, repeat: string, until: string, rest: string }} ohne genannten Tag ist date null */
+function extractDays(text, today) {
+  const { value: repeat, rest } = extractFirst(text, REPEAT_RULES);
+  const span = extractSpan(rest, today);
+  if (span) return repeat ? { ...span, repeat: repeat.key, date: firstDay(repeat, span.date, today) } : { ...span, repeat: 'day' };
+  const end = repeat && extractRepeatEnd(rest, today);
+  const day = extractFirst(end?.rest ?? rest, DATE_RULES, today);
+  if (!repeat) return { date: day.value ?? extractFirst(day.rest, HOLIDAY_NAME_RULES, today).value, repeat: '', until: '', rest: day.rest };
+  const date = firstDay(repeat, day.value, today);
+  return { date, repeat: repeat.key, until: end.endAfter(date ?? today), rest: day.rest };
+}
+
+// ---------- Teil eines Satzes -> Angaben ----------
+
+/** "in 30 Minuten": Tag und Uhrzeit ab jetzt, auf 5 Minuten aufgerundet. */
+function fromNow(offset, now) {
+  const minutes = now.getHours() * 60 + now.getMinutes() + offset;
+  const rounded = Math.ceil(minutes / RELATIVE_STEP_MINUTES) * RELATIVE_STEP_MINUTES;
+  return { date: addDays(toISODate(now), Math.floor(rounded / MINUTES_PER_DAY)), time: toTime(rounded % MINUTES_PER_DAY) };
+}
+
+/** Angaben eines Teils; `date` ist null und `title` leer, wenn sie fehlen. */
+function parsePart(part, { now, today, rules }) {
+  const prio = extractPrio(part);
+  const relative = extractFirst(prio.rest, RELATIVE_RULES);
+  const range = extractFirst(relative.rest, RANGE_RULES);
   const clock = extractFirst(range.rest, TIME_RULES);
   const duration = extractSum(clock.rest, DURATION_RULES);
   const daypart = extractFirst(duration.rest, DAYPART_RULES);
-  const date = extractFirst(daypart.rest, DATE_RULES, today);
-  const bare = extractFirst(date.rest, BARE_TIME_RULES);
-  const title = cleanTitle(bare.rest);
-  if (title === '') return { date: date.value, entry: null };
-
-  const entry = {
-    date: date.value ?? lastDate,
-    title,
+  const days = extractDays(daypart.rest, today);
+  const bare = extractFirst(days.rest, BARE_TIME_RULES);
+  const time = resolveTime({ range: range.value, time: clock.value ?? bare.value, daypart: daypart.value });
+  const soon = relative.value === null ? null : fromNow(relative.value, now);
+  return {
+    source: part,
+    date: soon?.date ?? days.date,
+    repeat: days.repeat,
+    until: days.until,
+    title: cleanTitle(bare.rest),
     subject: detectSubject(bare.rest, rules),
     kind: detectKind(bare.rest),
-    time: combineTime(range.value?.time ?? clock.value ?? bare.value, daypart.value),
-    dur: duration.value || range.value?.dur || 0,
+    time: soon?.time ?? (time ? toTime(time.start) : ''),
+    dur: duration.value || time?.dur || 0,
     prio: prio.value,
   };
-  return { date: date.value, entry };
 }
+
+// ---------- Teile trennen und ohne Titel dem Nachbarn zuordnen ----------
+
+/** Zwei Tage oder zwei Uhrzeiten: das können nicht dieselben Angaben eines Eintrags sein. */
+const clashes = (part, extra) => Boolean((part.date && extra.date) || (part.time && extra.time));
+
+const JOINT = /(?:\s*,|\s+und)\s+(?=\p{L})/giu;
+
+/** "Chemie am Dienstag, Bio am Donnerstag": Komma und "und" trennen nur, wenn beide Seiten einen Titel und einen eigenen Tag oder eine eigene Uhrzeit haben. */
+function parseParts(text, context) {
+  for (const { 0: joint, index } of text.matchAll(JOINT)) {
+    const left = parsePart(text.slice(0, index), context);
+    const rest = text.slice(index + joint.length);
+    const right = parsePart(rest, context);
+    if (left.title !== '' && right.title !== '' && clashes(left, right)) return [left, ...parseParts(rest, context)];
+  }
+  return [parsePart(text, context)];
+}
+
+/** Angaben aus `extra` nur dort übernehmen, wo `part` noch keine hat. */
+const fill = (part, extra) => ({
+  ...part,
+  date: part.date ?? extra.date,
+  time: part.time || extra.time,
+  dur: part.dur || extra.dur,
+  prio: part.prio || extra.prio,
+  ...(part.date && extra.date ? {} : { repeat: part.repeat || extra.repeat, until: part.until || extra.until }),
+});
+
+/** Dieselbe Sache noch einmal mit den Angaben aus `extra` ("Mathe am Dienstag | Donnerstag um 16 Uhr"); gleiche Wiederholungen enden gemeinsam. */
+const repeatWith = (part, extra) => ({
+  ...fill(extra, part),
+  title: part.title,
+  subject: part.subject,
+  kind: part.kind,
+  until: extra.until || (extra.repeat === part.repeat ? part.until : ''),
+  source: `${part.source} | ${extra.source}`,
+});
+
+/** Hängt Teile ohne Titel an: fehlende Angaben ergänzen, bei zweitem Tag oder zweiter Uhrzeit einen weiteren Eintrag bilden. */
+function joinParts(parts) {
+  const { done, waiting } = parts.reduce(({ done, waiting }, part, i) => {
+    const previous = done.at(-1);
+    if (part.title === '') {
+      const hasNext = parts.slice(i + 1).some((next) => next.title !== '');
+      if (previous && !clashes(previous, part)) return { done: [...done.slice(0, -1), fill(previous, part)], waiting };
+      if (previous && !hasNext) return { done: [...done.slice(0, -1), fill(previous, part), repeatWith(previous, part)], waiting };
+      return { done, waiting: [...waiting, part] };
+    }
+    const fillers = waiting.filter((extra) => !clashes(part, extra));
+    const repeats = waiting.filter((extra) => clashes(part, extra));
+    const filled = fillers.reduce(fill, part);
+    return { done: [...done, ...repeats.map((extra) => repeatWith(filled, extra)), filled], waiting: [] };
+  }, { done: [], waiting: [] });
+  return { entries: done, waiting };
+}
+
+/** "Mathe lernen. Morgen um 16 Uhr.": Ein letzter Satz nur aus Zeitangaben ergänzt den Eintrag davor. */
+function attachLastSentence(sentences) {
+  const [before, last] = sentences.slice(-2);
+  const entry = before?.entries.at(-1);
+  if (!last || !entry || last.entries.length > 0 || last.waiting.some((extra) => clashes(entry, extra))) return sentences;
+  const filled = last.waiting.reduce(fill, entry);
+  return [...sentences.slice(0, -2), { ...before, entries: [...before.entries.slice(0, -1), filled] }];
+}
+
+// ---------- Text -> Einträge ----------
 
 /**
  * Wandelt deutschen Freitext in Eintragsfelder um (ohne id/created/updated, dafür createEntry in db.js).
  * Ohne Datum gilt das zuletzt genannte Datum, sonst heute.
+ * `source` ist der Textteil, aus dem der Eintrag stammt (für die Karten der Schnelleingabe).
+ * `repeat` (Schlüssel aus REPEAT_STEPS in planning.js, "" = einmalig) und `until` ("" = Standardende) beschreiben Wiederholungen.
  * @param {string} text
  * @param {Date} [now]
  * @param {{ subjects?: {id: string, name: string}[] }} [options] Fächer aus den Einstellungen
- * @returns {{date: string, title: string, subject: string, kind: string, time: string, dur: number, prio: boolean}[]}
+ * @returns {{date: string, title: string, subject: string, kind: string, time: string, dur: number, prio: boolean,
+ *   repeat: string, until: string, source: string}[]}
  */
 export function parseEntries(text, now = new Date(), options = {}) {
   const today = toISODate(now);
-  const rules = subjectRules(options.subjects);
-  const initial = { lastDate: today, entries: [] };
-  const { entries } = splitSentences(text).reduce((acc, sentence) => {
-    const { date, entry } = parseSentence(sentence, { today, lastDate: acc.lastDate, rules });
-    return {
-      lastDate: date ?? acc.lastDate,
-      entries: entry ? [...acc.entries, entry] : acc.entries,
-    };
-  }, initial);
+  const context = { now, today, rules: subjectRules(options.subjects) };
+  const sentences = splitSentences(text).map((sentence) => joinParts(splitParts(sentence).flatMap((part) => parseParts(part, context))));
+  const { entries } = attachLastSentence(sentences).reduce((acc, { entries: found, waiting }) => {
+    const lastDate = waiting.findLast((part) => part.date)?.date ?? acc.lastDate;
+    return found.reduce((inner, entry) => {
+      const date = entry.date ?? inner.lastDate;
+      return { lastDate: date, entries: [...inner.entries, { ...entry, date }] };
+    }, { ...acc, lastDate });
+  }, { lastDate: today, entries: [] });
   return entries;
-}
-
-/**
- * Vorschaukarten der Schnelleingabe: Änderungen des Nutzers (pro Kartennummer) über die erkannten
- * Felder legen, entfernte Karten weglassen. Gibt neue Objekte mit `index` zurück.
- */
-export function applyCardEdits(parsed, edits = {}, removed = []) {
-  return parsed
-    .map((fields, index) => ({ ...fields, ...(edits[index] ?? {}), index }))
-    .filter((card) => !removed.includes(card.index));
 }

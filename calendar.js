@@ -1,7 +1,9 @@
 // Kalenderlogik für die Ansichten: Raster, Zeiträume, Zeitleiste, Statistik.
 // Reine Funktionen ohne DOM und Speicher. Eingaben werden nie verändert.
 
-import { addDays, daysBetween, isTime, parseISODate, startOfWeek, toISODate } from './parser.js';
+import {
+  addDays, addMonths, daysBetween, isTime, parseISODate, startOfWeek, toISODate, toMinutes, toTime,
+} from './dates.js';
 
 export const VIEWS = Object.freeze(['month', 'week', 'day']);
 
@@ -9,9 +11,8 @@ const DAYS_PER_WEEK = 7;
 const SLOT_MINUTES = 15;
 const MIN_BLOCK_MINUTES = 30;
 const URGENT_DAYS = 7;
-
-const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-const toTime = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+const MINUTES_PER_HOUR = 60;
+const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 
 // ---------- Datum und Zeiträume ----------
 
@@ -41,10 +42,15 @@ export function monthGrid(iso) {
 export function shiftCursor(view, cursor, step) {
   if (view === 'day') return addDays(cursor, step);
   if (view === 'week') return addDays(cursor, step * DAYS_PER_WEEK);
-  const date = parseISODate(cursor);
-  const lastOfTarget = new Date(date.getFullYear(), date.getMonth() + step + 1, 0);
-  const day = Math.min(date.getDate(), lastOfTarget.getDate());
-  return toISODate(new Date(lastOfTarget.getFullYear(), lastOfTarget.getMonth(), day));
+  return addMonths(cursor, step);
+}
+
+/** Blättern: Kommt der laufende Zeitraum wieder ins Bild, zählt heute (für "+" und den Wechsel in die Tagesansicht). */
+export function stepCursor(view, cursor, step, today) {
+  const next = shiftCursor(view, cursor, step);
+  if (view === 'day') return next;
+  const isCurrent = view === 'month' ? next.slice(0, 7) === today.slice(0, 7) : startOfWeek(next) === startOfWeek(today);
+  return isCurrent ? today : next;
 }
 
 /** Sichtbarer Zeitraum einer Ansicht, inklusive Rand. */
@@ -118,29 +124,44 @@ function assignColumns(blocks) {
 
 /**
  * Positionen für Einträge mit Uhrzeit. Kurze Einträge zählen mindestens 30 Minuten,
- * damit sie sichtbar und antippbar bleiben. Überschneidungen liegen nebeneinander.
+ * damit sie sichtbar und antippbar bleiben; nichts ragt über Mitternacht hinaus.
+ * Überschneidungen liegen nebeneinander.
  * @returns {{entry: object, start: number, end: number, column: number, columns: number}[]}
  */
 export function layoutTimeline(entries, minMinutes = MIN_BLOCK_MINUTES) {
   const blocks = entries
     .filter((entry) => isTime(entry.time))
     .map((entry) => {
-      const start = toMinutes(entry.time);
-      return { entry, start, end: start + Math.max(entry.dur, minMinutes) };
+      const start = Math.min(toMinutes(entry.time), MINUTES_PER_DAY - minMinutes);
+      return { entry, start, end: Math.min(start + Math.max(entry.dur, minMinutes), MINUTES_PER_DAY) };
     })
     .sort((a, b) => a.start - b.start || b.end - a.end);
   return clusterBlocks(blocks).flatMap((cluster) => assignColumns(cluster.blocks));
 }
 
+const roundUpToSlot = (minutes) => Math.ceil(minutes / SLOT_MINUTES) * SLOT_MINUTES;
+
+/** Freie Zeiten zwischen den Einträgen mit Uhrzeit (in Minuten ab 0 Uhr), Beginn auf 15 Minuten aufgerundet. */
+export function freeGaps(entries, { from, to }) {
+  const busy = layoutTimeline(entries).sort((a, b) => a.start - b.start);
+  const { gaps, free } = busy.reduce(({ gaps, free }, block) => ({
+    gaps: [...gaps, { start: free, end: Math.min(block.start, to) }],
+    free: Math.max(free, roundUpToSlot(block.end)),
+  }), { gaps: [], free: roundUpToSlot(from) });
+  return [...gaps, { start: free, end: to }].filter((gap) => gap.end > gap.start);
+}
+
 /**
- * Vorschlag für den nächsten Block: nach dem letzten Eintrag mit Uhrzeit, nicht vor jetzt,
- * auf 15 Minuten aufgerundet. Leer, wenn der Tag (dayEnd) schon vorbei ist.
+ * Vorschlag für den nächsten Block: nach dem letzten Eintrag mit Uhrzeit, nicht vor jetzt.
+ * Reicht der Tag (bis dayEnd) danach nicht mehr, die erste Lücke, in die `minutes` passen; sonst leer.
  */
-export function nextFreeSlot(entries, { dayStart, dayEnd, nowMinutes = null }) {
-  const ends = entries.filter((e) => isTime(e.time)).map((e) => toMinutes(e.time) + e.dur);
-  const earliest = Math.max(dayStart * 60, nowMinutes ?? 0, ...ends);
-  const rounded = Math.ceil(earliest / SLOT_MINUTES) * SLOT_MINUTES;
-  return rounded + SLOT_MINUTES <= dayEnd * 60 ? toTime(rounded) : '';
+export function nextFreeSlot(entries, { dayStart, dayEnd, nowMinutes = null, minutes = SLOT_MINUTES }) {
+  const to = dayEnd * MINUTES_PER_HOUR;
+  const gaps = freeGaps(entries, { from: Math.max(dayStart * MINUTES_PER_HOUR, nowMinutes ?? 0), to })
+    .filter((gap) => gap.end - gap.start >= minutes);
+  const last = gaps.at(-1);
+  const slot = last?.end === to ? last : gaps[0];
+  return slot ? toTime(slot.start) : '';
 }
 
 // ---------- Auswertung ----------
@@ -176,8 +197,6 @@ export function rewardSuggested(dayEntries) {
 // ---------- Countdowns ----------
 
 const DEFAULT_EXAM_TIME = '08:00';
-const MINUTES_PER_HOUR = 60;
-const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 const MS_PER_MINUTE = 60 * 1000;
 
 /** Datum + Uhrzeit als lokale Zeit; ohne Uhrzeit gilt 08:00. */
@@ -187,14 +206,21 @@ export function dateTimeOf(iso, time = '') {
   return new Date(year, month - 1, day, hours, minutes);
 }
 
-/** "12 T · 4 Std · 30 Min"; führende Nullen fallen weg; erreicht oder vorbei: "vorbei". */
+const sameTimeIn = (now, days) => new Date(
+  now.getFullYear(), now.getMonth(), now.getDate() + days, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds(),
+);
+
+/**
+ * "12 T · 4 Std · 30 Min"; führende Nullen fallen weg; erreicht oder vorbei: "vorbei".
+ * Ein Tag reicht bis zur selben Uhrzeit am nächsten Tag, auch wenn dazwischen die Uhr umgestellt wird.
+ */
 export function formatCountdown(target, now) {
-  const diff = target.getTime() - now.getTime();
-  if (diff <= 0) return 'vorbei';
-  const total = Math.floor(diff / MS_PER_MINUTE);
-  const days = Math.floor(total / MINUTES_PER_DAY);
-  const hours = Math.floor((total % MINUTES_PER_DAY) / MINUTES_PER_HOUR);
-  const minutes = total % MINUTES_PER_HOUR;
+  if (target <= now) return 'vorbei';
+  const calendarDays = daysBetween(toISODate(now), toISODate(target));
+  const days = sameTimeIn(now, calendarDays) <= target ? calendarDays : calendarDays - 1;
+  const rest = Math.floor((target - sameTimeIn(now, days)) / MS_PER_MINUTE);
+  const hours = Math.floor(rest / MINUTES_PER_HOUR);
+  const minutes = rest % MINUTES_PER_HOUR;
   if (days > 0) return `${days} T · ${hours} Std · ${minutes} Min`;
   if (hours > 0) return `${hours} Std · ${minutes} Min`;
   return `${minutes} Min`;
@@ -214,6 +240,21 @@ export function splitExams(entries, now) {
     upcoming: exams.filter((x) => x.start > nowMs).map((x) => x.entry),
     past: exams.filter((x) => x.start <= nowMs).reverse().map((x) => x.entry),
   };
+}
+
+/**
+ * Stand des Abiturs für den Kopf der App: `unset` (kein Datum), `before` (Countdown zur ersten Prüfung),
+ * `today` (heute wird geschrieben), `between` (Countdown zur nächsten Prüfung) oder `done`.
+ */
+export function abiStatus({ abiDate, exams, now }) {
+  if (!abiDate) return { phase: 'unset' };
+  const start = dateTimeOf(abiDate);
+  if (now < start) return { phase: 'before', countdown: formatCountdown(start, now) };
+  const today = toISODate(now);
+  const { upcoming, past } = splitExams(exams, now);
+  if (today === abiDate || past.some((exam) => exam.date === today)) return { phase: 'today' };
+  if (upcoming.length === 0) return { phase: 'done' };
+  return { phase: 'between', countdown: examCountdown(upcoming[0], now), next: upcoming[0], left: upcoming.length };
 }
 
 // ---------- Druck ----------

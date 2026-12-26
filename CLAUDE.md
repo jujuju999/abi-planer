@@ -20,6 +20,8 @@ Veröffentlichung später über GitHub Pages im Account `jujuju999`
   (`webkitSpeechRecognition`, de-DE) im Mikrofon-Button der Schnelleingabe. Der Browser schickt die
   Aufnahme dabei an seinen Sprachdienst (Chrome: Google, Safari: je nach Gerät Apple). Sie startet nur
   nach einem Tipp aufs Mikrofon, nie von selbst. Die App selbst sendet weiterhin nichts.
+  Durchgesetzt wird die Regel von der Content-Security-Policy in `index.html`: Der Browser lädt und sendet nur
+  an die eigene Adresse. `'unsafe-inline'` steht dort nur bei Stilen (Seitenformat für den Druck), nie bei Skripten.
 - **Daten nur lokal:** IndexedDB, Fallback localStorage (wenn IndexedDB fehlt oder sich nicht öffnen lässt).
 - **Komplett offline-fähig:** Service Worker cacht alle App-Dateien inklusive Schriften.
 - **Touch-first:** Jedes Tap-Ziel mindestens 44 × 44 px (`--tap`).
@@ -50,6 +52,8 @@ Veröffentlichung später über GitHub Pages im Account `jujuju999`
 
 Einträge werden nie verändert, sondern als neue Objekte gespeichert (`{ ...alt, ...änderung, updated }`).
 Jeder Eintrag läuft vor dem Speichern durch `validateEntry` in `db.js`.
+Der Eintrag bekommt **keine weiteren Felder**, denn auf den Geräten und in Sicherungen liegen schon echte Daten.
+Eine Wiederholung ist deshalb nur eine Reihe einzelner Einträge mit gleichem `created` und gleichem Titel.
 
 ### Fächer (Standard, in den Einstellungen änderbar: Name und Farbe)
 
@@ -66,7 +70,8 @@ Jeder Eintrag läuft vor dem Speichern durch `validateEntry` in `db.js`.
 | `biologie`    | Biologie        | `#5E8A3A` |
 | `sonstiges`   | Sonstiges       | `#8C8C8C` |
 
-Fachfarben sind bewusst gedeckt und **nie rot** – Rot ist für Wichtiges reserviert.
+Fachfarben sind bewusst gedeckt und **nie rot** – Rot ist für Wichtiges reserviert
+(`isReddish` in `db.js` lehnt kräftige Rottöne beim Speichern ab).
 
 ### Einstellungen (`settings`)
 
@@ -75,6 +80,10 @@ Fachfarben sind bewusst gedeckt und **nie rot** – Rot ist für Wichtiges reser
 - `dayStart` – erste Stunde der Tagesansicht (Standard `7`)
 - `dayEnd` – letzte Stunde der Tagesansicht (Standard `22`)
 - `subjects` – Liste der Fächer `{ id, name, color }`
+
+Neue Einstellungen nur mit Standardwert in `DEFAULT_SETTINGS`; `mergeSettings` ergänzt sie bei älteren Ständen.
+Merker, die nur ein Gerät betreffen, liegen über `flags.js` in localStorage: `abi-planer.installHint`,
+`abi-planer.lastBackup`, `abi-planer.backupSnoozedUntil`.
 
 ## Design
 
@@ -89,40 +98,64 @@ Fachfarben sind bewusst gedeckt und **nie rot** – Rot ist für Wichtiges reser
   **Keine Emojis**, nirgends.
 - Belohnungen (`kind: belohnung`) sind optisch abgesetzt: Stern-Icon, eigener ruhiger Hintergrund.
 - Farben, Abstände, Schriftgrößen nur über CSS-Variablen in `:root` – keine Werte verstreut im Code.
+- Fachfarbe als Linie oder Punkt immer über `--subject-line`: Im Dunkeln mischt sie etwas Schriftfarbe dazu, damit sie zu sehen ist.
+- `:hover` nur in `@media (hover: hover)`, sonst bleibt der Zustand auf dem iPhone nach dem Tippen hängen. Auf Touch zeigt `:active` den Druck.
+- Knöpfe, Checkboxen und Leisten sind nicht als Text markierbar (`user-select: none`), damit langes Drücken nichts auswählt.
+- Breiten: iPhone hochkant bis 599 px, iPhone quer bis 480 px Höhe (und unter 1240 px Breite), ab 1000 px passen alle
+  sieben Wochentage nebeneinander, ab 1240 px steht die Seitenleiste daneben. Geprüft ab 320 px.
 
 ## Dateistruktur
 
 ```
 abi-planer/
 ├── CLAUDE.md            Diese Vorgaben
-├── index.html           App-Hülle: Kopf, Ansicht, Navigation, Dialog-Host, SVG-Sprite
+├── index.html           App-Hülle: CSP, Kopf, Ansicht, Navigation, Dialog-Host, SVG-Sprite
 ├── styles.css           Design-Tokens (hell/dunkel), Layout, Ansichten
-├── forms.css            Fenster, Formulare, Schnelleingabe, Meldung/Blinken (nach styles.css geladen)
+├── forms.css            Fenster, Formulare, Einstellungen, Schnelleingabe, Meldung/Blinken (nach styles.css geladen)
 ├── side.css             Kopf mit Abi-Countdown, Bereich "Prüfungen", App-Raster ab 1240 px
-├── phone.css            iPhone-Layout bis 599 px (Tab-Leiste, Monatspunkte, Woche als Liste), Hinweise, Bereich "Daten"
+├── phone.css            iPhone hochkant und quer (Tab-Leiste, Monatspunkte, Woche als Liste), Hinweise
 ├── print.css            Drucklayouts (nur media="print"): A4, schwarz-weiß, Fachfarbe als Balken
-├── app.js               Start, Zustand, Werkzeugleiste (Monat/Woche/Tag, vor/zurück, Heute), Aktionen,
-│                        Meldung nach dem Speichern und Blinken des Tages
-├── quick-entry.js       Eingabefeld oben: Live-Vorschau als bearbeitbare Karten, Mikrofon (de-DE)
-├── pwa.js               Service Worker registrieren, Update-Hinweis, Anleitung "Teilen → Zum Home-Bildschirm"
-├── transfer.js          Daten exportieren (Teilen-Menü/AirDrop, sonst Download) und importieren
-├── backup.js            Reine Funktionen: Sicherung bauen, lesen, per id zusammenführen
-├── print.js             Drucken: Auswahlfenster Monat/Woche/Tag, Seitenformat, window.print(), Blatt für Cmd+P
-├── settings.js          Einstellungs-Fenster (Abi-Datum, Stunden, Fächer: Name und Farbe)
-├── forms.js             Formular-Bausteine (field, toggle, select, subjectSelect, Fehlerhinweis)
+│
+├── app.js               Start, eingefrorener Zustand, Navigation, Tastenkürzel, Minutentakt
+├── actions.js           Alles, was Einträge ändert: speichern, melden mit "Rückgängig", Stelle zeigen
+├── planner.js           Datenschicht: Warteschlange, Rückgängig, Abgleich mit anderen Fenstern
+├── header.js            Kopf mit Abi-Countdown, Werkzeugleiste (Monat/Woche/Tag, vor/zurück, Heute), Tab-Leiste
+├── feedback.js          Meldung unten, Blinken, Scrollen an die richtige Stelle
+├── flags.js             Merker nur für dieses Gerät (localStorage)
+├── swipe.js             Waagrecht wischen blättert
+│
 ├── db.js                Datenmodell, Validierung, Speicher (IndexedDB + localStorage-Fallback)
-├── parser.js            Reine Funktionen: Datum/Uhrzeit und Schnelleingabe aus Freitext
-├── calendar.js          Reine Funktionen: Kalenderwoche, Monatsraster, Zeitleisten-Layout, Wochenstatistik
-├── ui.js                DOM-Helfer (el, icon), Formatierer, Eintragszeile, Checkbox, leerer Zustand
+├── dates.js             Datums- und Uhrzeit-Helfer, Ostersonntag (rein)
+├── calendar.js          Kalenderwoche, Monatsraster, Zeitleiste, freie Zeiten, Statistik, Countdowns (rein)
+├── planning.js          Wiederholungen, Offengebliebenes, Lernplan, Suche (rein)
+├── parser.js            Freitext → Einträge (rein); die Muster stehen in parser-rules.js
+├── parser-rules.js      Regeln für Datum, Feiertag, Uhrzeit, Dauer, Wiederholung, Fach und Art
+├── cards.js             Entwurf der Vorschaukarten: Änderungen bleiben bei ihrem Textteil (rein)
+├── backup.js            Sicherung bauen, lesen, per id zusammenführen, Erinnerung (rein)
+│
+├── quick-entry.js       Eingabefeld oben: Live-Vorschau als bearbeitbare Karten
+├── speech.js            Spracherkennung für den Mikrofon-Button (de-DE)
 ├── dialog.js            Ein <dialog>-Host für alle Fenster (openDialog, showMessage)
+├── forms.js             Formular-Bausteine (field, toggle, select, subjectSelect, repeatFields, Fehlerhinweis)
 ├── editor.js            Bearbeiten-Fenster mit allen Feldern, Löschen mit Bestätigung im Fenster
+├── study-plan.js        Fenster "Lernen planen" vor einer Prüfung
+├── leftovers.js         Fenster "Offen geblieben"
+├── search.js            Fenster "Suchen"
+├── settings.js          Einstellungs-Fenster (Abi-Datum, Stunden, Fächer, Daten, Tastatur)
+├── transfer.js          Daten exportieren (Teilen-Menü/AirDrop, sonst Download) und importieren
+├── print.js             Drucken: Auswahlfenster Monat/Woche/Tag, Seitenformat, window.print(), Blatt für Cmd+P
+├── pwa.js               Service Worker registrieren, Update-Hinweis, Anleitung "Teilen → Zum Home-Bildschirm"
+├── ui.js                DOM-Helfer (el, icon, replaceContent), Formatierer, Eintragszeile, Checkbox, leerer Zustand
 ├── views/
 │   ├── month.js         Monatsraster Mo–So, Chips (max. 3, sonst "+n"), Klausurtage
 │   ├── week.js          7 Spalten mit KW, Abhaken, "+" pro Tag, Seitenleiste Lernblöcke
-│   ├── day.js           Zeitleiste (Überschneidungen nebeneinander), ohne Uhrzeit, Schnell-Buttons
-│   ├── print.js         Druckblätter Monat, Woche, Tag (je genau eine A4-Seite)
-│   └── exams.js         Bereich "Prüfungen": Karten mit Fachfarbe und Live-Countdown, Vergangene ein-/ausblenden
-├── tests.html           Browser-Test-Runner für alle reinen Funktionen
+│   ├── day.js           Zeitleiste (Überschneidungen nebeneinander), ohne Uhrzeit, Schnell-Buttons, Belohnungsvorschlag
+│   ├── exams.js         Bereich "Prüfungen": Karten mit Fachfarbe, Live-Countdown und Lernfortschritt, Vergangene ein-/ausblenden
+│   ├── notices.js       Hinweise über der Ansicht: offen geblieben, Sicherung fällig
+│   └── print.js         Druckblätter Monat, Woche, Tag (je genau eine A4-Seite)
+│
+├── tests.html           Browser-Test-Runner für alle reinen Funktionen und den Speicher
+├── tests/               Je Modul eine Datei (*.test.js), parser-cases.js (Sätze der Schnelleingabe), harness.js
 ├── dev-server.py        Lokaler Testserver ohne Cache (127.0.0.1:8123)
 ├── manifest.json        PWA-Manifest (standalone, Icons 192/512, maskable)
 ├── sw.js                Service Worker: alle App-Dateien offline, VERSION bei jeder Änderung erhöhen
@@ -130,35 +163,88 @@ abi-planer/
 └── fonts/               (geplant) Source Serif 4 und Inter als woff2
 ```
 
+## Zustand und Speichern
+
+- `state` in `app.js` ist eingefroren und enthält alle Einträge. Nach jeder Änderung zeichnet `render()` alles neu;
+  Ansichten bekommen einen fertigen Kontext (`contextFor`) und lesen selbst nichts aus dem Speicher.
+- Beim Neuzeichnen bleiben Fokus und Scrollposition erhalten: Bereiche mit `data-live`, feste `data-key` an den Knöpfen,
+  `data-keep-scroll` an waagrechten Leisten, Austausch nur über `replaceContent` in `ui.js`.
+- Jede Änderung an Einträgen geht über `planner.js`: Aufträge laufen nacheinander, `store.apply({ put, remove })` schreibt
+  alles oder nichts und liefert die Gegenänderung. Damit nimmt "Rückgängig" (Meldung oder Cmd+Z) die letzte Änderung zurück.
+- `updateAll` ändert immer den gespeicherten Stand, nie die Kopie aus einem offenen Fenster.
+- Mehrere Fenster gleichen sich über den `BroadcastChannel` `abi-planer` ab; beim Zurückkehren in die App wird neu gelesen.
+- Fehlt IndexedDB, wird in localStorage gespeichert; `adoptFallback` holt diese Einträge beim nächsten Start zurück.
+  iOS trennt die Verbindung im Hintergrund manchmal: `db.js` verbindet sich dann neu.
+
+## Fenster und Bedienung
+
+- Fenster: Enter drückt die Hauptaktion, Escape, X und ein Tipp daneben brechen ab. Bei ungespeicherten Eingaben fragt das
+  Fenster nach ("Verwerfen" / "Weiter bearbeiten"). Beim Öffnen liegt der Fokus auf der Überschrift, damit auf dem iPhone
+  nicht gleich die Tastatur aufgeht; das Fenster richtet sich nach dem sichtbaren Bereich (`--visible-height`).
+- Tasten am Mac: ← → blättern, T heute, E Eingabefeld, N neuer Eintrag, S oder / Suche, Cmd+Z rückgängig. Sie gelten nur,
+  wenn kein Feld und kein Fenster aktiv ist. Escape leert das Eingabefeld, noch einmal Escape verlässt es.
+  Die Liste steht in den Einstellungen (nur auf Geräten mit Maus). Neue Kürzel dort eintragen.
+- Waagrecht wischen blättert; am Bildschirmrand (24 px) gehört die Geste dem System.
+- Blättern behält den Wochentag; kommt man in den Zeitraum mit heute, ist heute ausgewählt (`stepCursor`).
+  Nach dem Drehen rückt die Woche heute in die Mitte.
+
+## Planungshilfen
+
+- **Wiederholungen** (`REPEAT_STEPS`): täglich, Montag bis Freitag, jeden zweiten Tag, wöchentlich, alle zwei Wochen.
+  Ohne Ende laufen sie bis zum Tag vor dem Abi, sonst zwölf Wochen, höchstens 120 Einträge. Nur für neue Einträge.
+  Bearbeiten und Löschen gelten auf Wunsch "auch für die folgenden"; "erledigt" gilt immer nur für einen.
+- **Offen geblieben:** offene Lernblöcke und Aufgaben der letzten 14 Tage. Der Hinweis steht in Woche und Tag, solange heute
+  zu sehen ist; im Fenster abhaken oder auf heute holen (nächste freie Zeit, sonst ohne Uhrzeit).
+- **Lernen planen:** im Fenster einer Prüfung. Verteilt Lernblöcke gleichmäßig auf freie Zeiten bis zur Prüfung und zeigt sie
+  vor dem Eintragen; Themen mit Komma getrennt.
+- **Lernfortschritt** auf der Prüfungskarte: erledigte Lernblöcke im selben Fach seit der letzten Prüfung in diesem Fach.
+- **Belohnung:** nach je 2 Lernblöcken am Tag ein Vorschlag, nur für heute und später.
+- **Suche:** Titel, Notiz, Fach und Art; Umlaute und Großschreibung sind egal. Erst Kommendes, dann Vergangenes.
+
 ## Schnelleingabe (`parseEntries` in `parser.js`)
 
-Wandelt deutschen Freitext in Eintragsfelder um (`date, title, subject, kind, time, dur, prio`);
-`id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in `db.js`.
+Wandelt deutschen Freitext in Eintragsfelder um (`date, title, subject, kind, time, dur, prio`), dazu `repeat` und `until`
+für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in `db.js`. Die Regeln stehen in `parser-rules.js`.
 
 - **Datum:** heute, morgen, übermorgen; Wochentag = nächster, nie heute; "nächste Woche" = Montag,
   "nächste Woche Mittwoch" / "Mittwoch nächste Woche"; "in 3 Tagen", "in 2 Wochen";
-  "18.12.", "18.12.2026", "18. Dezember", "am 20."; "Wochenende" = Samstag.
+  "18.12.", "18.12.2026", "18. Dezember", "am 20.", "Ende Januar"; "Wochenende" = Samstag, Kurzformen "Mo", "Fr.".
   Ohne Jahr bzw. Monat in der Vergangenheit → nächstes Jahr bzw. nächster Monat.
-- **Uhrzeit:** "um 15 Uhr", "15:30", "um 16"; "von 14 bis 16 Uhr" setzt auch die Dauer;
-  morgens/früh 08:00, nachmittags 15:00, abends 19:00 ("um 8 abends" = 20:00).
-- **Dauer:** "2 Stunden", "90 min", "eine halbe Stunde", "anderthalb Stunden" (mehrere werden addiert).
+  Kleine Wörter davor ("bis spätestens", "für", "ab") gehören zum Datum. "Kapitel 3.4" ist keins.
+- **Feiertage:** Heiligabend, Weihnachten (25.12.), Silvester, Neujahr, Rosenmontag, Karfreitag, Ostern … (`HOLIDAYS`, Ostern berechnet).
+  "an Silvester" ist ein Datum; ohne "an" bleibt der Name im Titel ("Silvester bei Tom").
+  "für/nach/vor Weihnachten" und Sätze mit planen, kaufen, buchen … liegen nicht am Feiertag selbst.
+- **Uhrzeit:** "um 15 Uhr", "15:30", "um 16", "halb vier", "viertel nach 3"; "von 14 bis 16 Uhr" setzt auch die Dauer;
+  Stunden 1–5 ohne Tageszeit sind nachmittags ("um 3" = 15:00, aber "03:00" bleibt);
+  morgens/früh 08:00, vormittags 10:00, mittags 12:00, nachmittags 15:00, abends 19:00 ("um 8 abends" = 20:00).
+  "in 30 Minuten" zählt ab jetzt, aufgerundet auf 5 Minuten.
+- **Dauer:** "2 Stunden", "90 min", "1h30", "eine halbe Stunde", "anderthalb Stunden" (mehrere werden addiert), "2-3 Stunden" = 3.
+- **Wiederholung:** "jeden Tag", "werktags", "jeden Montag und Donnerstag", "montags", "alle zwei Wochen"; Ende mit "bis zum 20.1.",
+  "bis Ostern" oder "bis zum Abi". Zeitraum "Montag bis Mittwoch", "21.-23.12." = täglich mit Ende.
 - **Wichtig:** "auf jeden Fall", "unbedingt", "wichtig", "dringend".
-- **Fach** per Stichwort inkl. Kurzformen (Geo, Info, Mathe, Sozi, Bio); erstes genanntes Fach zählt.
-- **Art** in dieser Reihenfolge: lernen/wiederholen/üben → lernen; Klausur/Kursarbeit/Prüfung/Abi → klausur;
-  Kino/zocken/chillen/Belohnung → belohnung; Arzt/Schicht/Arbeit/Gym → termin; sonst aufgabe.
-- **Mehrere Einträge:** Satzende (Punkt nach Wort, nicht nach Zahl), "außerdem", "und am/morgen/…".
+- **Fach** per Stichwort inkl. Kurzformen (Geo, Info, Mathe, Sozi, Bio) und zusammengesetzt mit Schulwörtern ("Bioklausur", nicht "Biotonne"),
+  dazu die Namen aus den Einstellungen; erstes genanntes Fach zählt.
+- **Art** in dieser Reihenfolge: lernen/wiederholen/üben und Vorbereiten auf eine Prüfung → lernen; Klausur/Kursarbeit/Prüfung/Abi → klausur;
+  Kino/zocken/chillen/Belohnung → belohnung; Arzt/Schicht/Arbeit/Gym/Termin/Friseur/Training/Fahrstunde/Geburtstag → termin; sonst aufgabe.
+- **Mehrere Einträge:** Satzende (Punkt nach Wort, nicht nach Zahl oder Abkürzung), "außerdem", "danach", "und am/morgen/…".
+  Komma und "und" trennen nur, wenn beide Seiten einen Titel und einen eigenen Tag oder eine eigene Uhrzeit haben.
+  Ein Teil ohne Titel ergänzt seinen Nachbarn oder wiederholt ihn am zweiten Tag ("Mathe am Dienstag und Donnerstag").
   Ohne Datum gilt das zuletzt genannte Datum, sonst heute.
 - **Titel:** erkannte Ausdrücke und Füllwörter (ich, muss, noch, bitte …) raus, erster Buchstabe groß.
-- **Regex:** Wortgrenzen nie mit `\b` (kennt keine Umlaute), sondern mit `wordRe()` (Unicode-Lookarounds, `u`-Flag).
-- Jede neue Regel bekommt zuerst einen Testfall in `CASES` in `tests.html`.
+- **Karten:** Was man auf einer Karte ändert, bleibt bei ihrem Textteil, auch wenn man weitertippt (`cards.js`).
+- **Regex:** Wortgrenzen nie mit `\b` (kennt keine Umlaute), sondern mit `wordRe()` (Lookarounds). Buchstaben dort als Bereich
+  `WORD_CHAR`, nicht `\p{L}`: Sonst dauert die erste Vorschau doppelt so lange.
+- Jede neue Regel bekommt zuerst einen Testfall in `CASES` in `tests/parser-cases.js`.
 
 ## Countdowns
 
 - Format `formatCountdown` in `calendar.js`: "12 T · 4 Std · 30 Min"; führende Nullen fallen weg
   ("2 Std · 30 Min", "44 Min"), erreicht oder vorbei: "vorbei". Minuten werden abgerundet.
 - Klausuren ohne Uhrzeit beginnen um 08:00 (`dateTimeOf`).
-- Die App zeichnet sich jede Minute und bei `visibilitychange` neu (`refreshClock`); `replaceKeepingScroll`
-  hält dabei die waagrechte Scrollposition (Wochenspalten, Prüfungsleiste), damit nichts springt.
+- Abi im Kopf (`abiStatus`): ohne Datum der Button "Abi-Datum eintragen", davor der Countdown, am Prüfungstag "Viel Erfolg",
+  zwischen den Prüfungen der Countdown zur nächsten, danach "Abi geschafft".
+- Die App zeichnet sich zum Wechsel jeder Minute und bei `visibilitychange` neu (`refreshClock`); stand die Ansicht auf heute,
+  wandert sie über Mitternacht mit.
 - Rot nur für Prüfungen in weniger als 7 Tagen (`isUrgentExam`), vergangene sind grau und standardmäßig ausgeblendet.
 
 ## Drucken
@@ -186,7 +272,9 @@ Wandelt deutschen Freitext in Eintragsfelder um (`date, title, subject, kind, ti
 - Auf 127.0.0.1/localhost ist der Service Worker aus (und wird entfernt), damit beim Entwickeln nie alte Dateien laufen.
   Zum Testen `?sw` an die Adresse hängen. Der Browser-Bereich der Claude-App lässt keine Service Worker zu;
   geprüft wird mit headless Chrome (Installation, Start ohne Netz, Update).
-- iPhone (bis 599 px): Tab-Leiste unten statt der Umschalter, Monat mit farbigen Punkten, Woche als Liste, Safe Areas über `--safe-*`.
+- iPhone hochkant (bis 599 px): Tab-Leiste unten statt der Umschalter, Monat mit farbigen Punkten, Woche als Liste
+  (vergangene Tage der laufenden Woche eingeklappt), Safe Areas über `--safe-*`.
+- iPhone quer (bis 480 px Höhe): flacher Kopf, Eingabefeld und Prüfungen nebeneinander, Umschalter oben statt Tab-Leiste, Woche in Spalten.
 - Anleitung "Teilen → Zum Home-Bildschirm": nur auf iPhone/iPad im Browser, nie in der installierten App, ausblendbar
   (Merker in localStorage `abi-planer.installHint`).
 
@@ -197,13 +285,16 @@ Wandelt deutschen Freitext in Eintragsfelder um (`date, title, subject, kind, ti
 - Import: nur Felder aus dem Datenmodell, jeder Eintrag läuft durch `validateEntry` (ungültige werden gezählt und übersprungen).
   Zusammenführen per `id`: neu kommt dazu, bei gleicher id gewinnt der größere `updated`, bei Gleichstand bleibt der lokale.
   Einstellungen werden nur übernommen, wenn auf dem Gerät noch die Standardwerte stehen (z. B. neues iPhone).
+- Erinnerung (`backupReminder`): ab 10 Einträgen, wenn nach einer Woche noch nie oder seit 4 Wochen nicht gesichert wurde.
+  "Später" blendet sie für 7 Tage aus.
 
 ## Code-Konventionen
 
-- Kleine, reine Funktionen; Logik ohne DOM gehört nach `parser.js`, `calendar.js` oder `db.js`, damit sie testbar ist.
+- Kleine, reine Funktionen; Logik ohne DOM gehört in die reinen Module (`calendar.js`, `planning.js`, `parser.js`, `cards.js`,
+  `dates.js`, `backup.js`) oder nach `db.js`, damit sie testbar ist.
 - Keine Mutation von Daten: neue Objekte zurückgeben.
 - Funktionen < 50 Zeilen, Dateien < 800 Zeilen; wird eine Datei zu groß, nach Thema aufteilen.
-- Fehler nie verschlucken: im UI verständlich auf Deutsch melden (eigener Dialog/Hinweis).
+- Fehler nie verschlucken: im UI verständlich auf Deutsch melden (eigener Dialog/Hinweis). Unerwartete Fehler zeigt `reportError` als Meldung.
 - Benutzertexte immer per `textContent` einsetzen, nie per `innerHTML` (kein XSS über Notizen).
 - UI-Texte auf Deutsch. Code-Bezeichner auf Englisch, Feldnamen wie im Datenmodell.
 - Keine `console.log`-Reste im fertigen Code.

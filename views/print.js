@@ -5,7 +5,7 @@ import {
   daysUntilLabel, groupByDate, layoutTimeline, limitList, monthGrid, rangeFor, sortByTime, splitExams,
   weekDays, weeksLabel,
 } from '../calendar.js';
-import { daysBetween, formatDateLong } from '../parser.js';
+import { daysBetween, formatDateLong } from '../dates.js';
 import {
   KIND_LABELS, el, formatDayMonth, formatDuration, formatMonthYear, formatTimeRange,
   formatWeekRange, formatWeekdayShort, icon, subjectOf,

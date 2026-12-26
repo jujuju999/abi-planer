@@ -3,7 +3,7 @@
 
 import { groupByDate, hasExam, isUrgentExam, isoWeek, sortByTime, weekDays, weekStats } from '../calendar.js';
 import {
-  el, emptyState, entryRow, formatDayLong, formatDayMonth, formatDuration, formatWeekdayShort, icon,
+  countLabel, el, emptyState, entryRow, formatDayLong, formatDayMonth, formatDuration, formatWeekdayShort, icon,
 } from '../ui.js';
 
 export const WEEK_EXAMPLES = Object.freeze([
@@ -16,11 +16,12 @@ function dayColumn(iso, { today, now, byDate, settings, actions }) {
   const list = sortByTime(byDate[iso] ?? []);
   const classes = [
     'week-day',
+    iso < today && 'is-past',
     iso === today && 'is-today',
     hasExam(list) && 'has-exam',
     list.some((e) => isUrgentExam(e, today)) && 'is-urgent',
   ];
-  return el('section', { className: classes.filter(Boolean).join(' '), attrs: { 'aria-label': formatDayLong(iso) }, dataset: { date: iso } }, [
+  return el('section', { className: classes.filter(Boolean).join(' '), attrs: { 'aria-label': formatDayLong(iso) }, dataset: { date: iso, key: iso } }, [
     el('button', {
       className: 'week-day-head', attrs: { type: 'button' },
       on: { click: () => actions.openDay(iso) },
@@ -37,6 +38,21 @@ function dayColumn(iso, { today, now, byDate, settings, actions }) {
       on: { click: () => actions.newEntry({ date: iso }) },
     }, [icon('plus')]),
   ]);
+}
+
+/**
+ * iPhone: In der laufenden Woche sind die vergangenen Tage eingeklappt, damit heute oben steht.
+ * Auf breiteren Bildschirmen ausgeblendet, dort stehen alle Tage nebeneinander (phone.css).
+ */
+function pastDaysToggle(days, { today, byDate, showPastDays, onTogglePastDays }) {
+  const past = days.filter((iso) => iso < today);
+  if (past.length === 0 || !days.includes(today)) return null;
+  const count = past.reduce((sum, iso) => sum + (byDate[iso] ?? []).length, 0);
+  const range = past.length === 1 ? formatWeekdayShort(past[0]) : `${formatWeekdayShort(past[0])}–${formatWeekdayShort(past.at(-1))}`;
+  return el('button', {
+    className: 'past-days', attrs: { type: 'button', 'aria-expanded': showPastDays }, on: { click: onTogglePastDays },
+  }, [icon(showPastDays ? 'chevron-up' : 'chevron-down', 'icon icon-sm'), `${range} ${showPastDays ? 'ausblenden' : 'anzeigen'}`,
+    el('span', { className: 'muted', text: count === 0 ? 'nichts eingetragen' : countLabel(count) })]);
 }
 
 function subjectBar(subject, maxBlocks) {
@@ -63,18 +79,21 @@ export function weekSidebar(entries, settings) {
   ]);
 }
 
-export function renderWeek({ cursor, today, now, entries, settings, actions }) {
+export function renderWeek(context) {
+  const { cursor, entries, settings, showPastDays, actions } = context;
   const days = weekDays(cursor);
   const byDate = groupByDate(entries);
-  return el('div', { className: 'week' }, [
+  const pastDays = pastDaysToggle(days, { ...context, byDate });
+  return el('div', { className: pastDays && !showPastDays ? 'week is-collapsed' : 'week' }, [
     el('header', { className: 'view-head' }, [
       el('h2', { text: `Kalenderwoche ${isoWeek(cursor)}` }),
     ]),
     entries.length === 0
       ? emptyState('Diese Woche ist noch leer.', WEEK_EXAMPLES, actions.pickExample)
       : null,
+    pastDays,
     el('div', { className: 'week-layout' }, [
-      el('div', { className: 'week-columns', dataset: { keepScroll: `week-${days[0]}` } }, days.map((iso) => dayColumn(iso, { today, now, byDate, settings, actions }))),
+      el('div', { className: 'week-columns', dataset: { keepScroll: `week-${days[0]}` } }, days.map((iso) => dayColumn(iso, { ...context, byDate }))),
       weekSidebar(entries, settings),
     ]),
   ]);

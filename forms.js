@@ -1,6 +1,8 @@
 // Formular-Bausteine für Editor, Einstellungen und Vorschaukarten. Texte nur als Textknoten.
 
-import { el } from './ui.js';
+import { isISODate } from './dates.js';
+import { defaultUntil } from './planning.js';
+import { el, repeatSummary } from './ui.js';
 
 let fieldCounter = 0;
 
@@ -28,6 +30,34 @@ export function subjectSelect(settings, value, name = 'subject') {
   const options = settings.subjects.map((s) => [s.id, s.name]);
   const known = settings.subjects.some((s) => s.id === value);
   return select(name, known ? options : [...options, [value, value]], value);
+}
+
+/** Auswahl "Wiederholen"; die Werte sind die Schlüssel aus REPEAT_STEPS (planning.js). */
+const REPEAT_OPTIONS = Object.freeze([
+  ['', 'Einmalig'], ['day', 'Jeden Tag'], ['workday', 'Montag bis Freitag'], ['day2', 'Jeden zweiten Tag'],
+  ['week', 'Jede Woche'], ['week2', 'Alle zwei Wochen'],
+]);
+export const repeatLabel = (repeat) => REPEAT_OPTIONS.find(([key]) => key === repeat)?.[1] ?? '';
+
+/**
+ * Felder "Wiederholen" und, solange wiederholt wird, Ende und Anzahl. Das Ende folgt dem Datum, bis man es selbst setzt.
+ * @returns {{ nodes: Node[], refresh: (date: string) => void }} refresh nach jeder Änderung im Formular aufrufen
+ */
+export function repeatFields({ repeat, until }, abiDate) {
+  const choice = select('repeat', REPEAT_OPTIONS, repeat);
+  const end = el('input', { attrs: { type: 'date', name: 'until', value: until } });
+  const endField = field('Wiederholen bis', end);
+  const note = el('p', { className: 'repeat-note', attrs: { 'aria-live': 'polite' } });
+  let isOwnEnd = until !== '';
+  end.addEventListener('input', () => { isOwnEnd = true; });
+  const refresh = (date) => {
+    const repeats = choice.value !== '';
+    endField.hidden = !repeats;
+    note.hidden = !repeats;
+    if (repeats && !isOwnEnd && isISODate(date)) end.value = defaultUntil(date, abiDate);
+    note.textContent = repeatSummary({ date, repeat: choice.value, until: end.value }, abiDate);
+  };
+  return { nodes: [field('Wiederholen', choice), endField, note], refresh };
 }
 
 /** Fehlermeldung im Formular anzeigen (role=alert) und ins Bild holen. */

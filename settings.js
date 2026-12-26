@@ -1,9 +1,13 @@
-// Einstellungs-Fenster: Abi-Datum, Stunden der Tagesansicht, Fächer (Name und Farbe).
+// Einstellungs-Fenster: Abi-Datum, Stunden der Tagesansicht, Fächer (Name und Farbe), Sicherung und Tastenkürzel.
 
 import { DEFAULT_SUBJECTS, updateSettings } from './db.js';
 import { openDialog } from './dialog.js';
 import { field, formError, select, showFormError } from './forms.js';
 import { el, icon } from './ui.js';
+
+const SHORTCUTS = Object.freeze([
+  ['E', 'Eingabefeld'], ['N', 'neuer Eintrag'], ['S', 'suchen'], ['T', 'heute'], ['← →', 'blättern'], ['⌘ Z', 'rückgängig'],
+]);
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const hourOptions = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => [String(from + i), `${pad2(from + i)}:00`]);
@@ -21,7 +25,16 @@ function subjectRow(subject) {
   ]);
 }
 
+/** Setzt nur die Farben im Formular auf den Standard zurück (gespeichert wird erst mit "Speichern"). */
+function resetColors(rows) {
+  rows.forEach((row) => {
+    const standard = DEFAULT_SUBJECTS.find((s) => s.id === row.dataset.id);
+    if (standard) row.querySelector('[name="color"]').value = standard.color.toLowerCase();
+  });
+}
+
 function buildForm(settings) {
+  const rows = settings.subjects.map(subjectRow);
   return el('div', { className: 'editor settings' }, [
     field('Erste Abiprüfung (Beginn 08:00, leer = noch offen)', el('input', { attrs: { type: 'date', name: 'abiDate', value: settings.abiDate } }), { wide: true }),
     field('Tagesansicht ab', select('dayStart', hourOptions(0, 23), String(settings.dayStart))),
@@ -29,7 +42,8 @@ function buildForm(settings) {
     el('div', { className: 'field field-wide' }, [
       el('span', { className: 'field-label', text: 'Fächer' }),
       el('p', { className: 'field-hint', text: 'Rot ist für Wichtiges reserviert und als Fachfarbe nicht erlaubt.' }),
-      el('ul', { className: 'subject-list' }, settings.subjects.map(subjectRow)),
+      el('ul', { className: 'subject-list' }, rows),
+      el('button', { className: 'btn subject-reset', attrs: { type: 'button' }, text: 'Standardfarben', on: { click: () => resetColors(rows) } }),
     ]),
     formError(),
   ]);
@@ -42,7 +56,7 @@ function dataSection({ onExport, onImport }) {
     attrs: { type: 'file', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true' },
     on: { change: () => { if (picker.files[0]) onImport(picker.files[0]); } },
   });
-  return el('div', { className: 'field field-wide data-section' }, [
+  return el('div', { className: 'field field-wide settings-section' }, [
     el('span', { className: 'field-label', text: 'Daten' }),
     el('p', { className: 'field-hint', text: 'Alles liegt nur auf diesem Gerät. Die Sicherung ist eine JSON-Datei, z. B. für AirDrop oder „Dateien“. Beim Import gewinnt je Eintrag der neuere Stand.' }),
     el('div', { className: 'data-actions' }, [
@@ -52,6 +66,12 @@ function dataSection({ onExport, onImport }) {
     ]),
   ]);
 }
+
+/** Tastenkürzel; nur auf Geräten mit Maus oder Trackpad zu sehen (forms.css). */
+const shortcutSection = () => el('div', { className: 'field field-wide settings-section shortcuts' }, [
+  el('span', { className: 'field-label', text: 'Tastatur' }),
+  el('ul', {}, SHORTCUTS.map(([keys, text]) => el('li', {}, [el('kbd', { text: keys }), text]))),
+]);
 
 function readValues(form, settings) {
   const value = (name) => form.querySelector(`[name="${name}"]`).value;
@@ -71,14 +91,6 @@ function readValues(form, settings) {
   };
 }
 
-/** Setzt nur die Fächerfarben im Formular auf den Standard zurück (gespeichert wird erst mit "Speichern"). */
-function resetColors(form) {
-  form.querySelectorAll('.subject-row').forEach((row) => {
-    const standard = DEFAULT_SUBJECTS.find((s) => s.id === row.dataset.id);
-    if (standard) row.querySelector('[name="color"]').value = standard.color.toLowerCase();
-  });
-}
-
 /**
  * @param {{ settings: object, onSave: (settings: object) => Promise<void>, onExport: () => void,
  *   onImport: (file: File) => void, focus?: string|null }} options
@@ -86,29 +98,27 @@ function resetColors(form) {
  */
 export function openSettings({ settings, onSave, onExport, onImport, focus = null }) {
   const form = buildForm(settings);
-  form.append(dataSection({ onExport, onImport }));
+  const showError = (text) => showFormError(form.querySelector('.form-error'), text);
+  const isDirty = () => Object.entries(readValues(form, settings)).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(settings[key]));
+  /** Export und Import arbeiten mit den gespeicherten Einstellungen, nicht mit denen im Formular. */
+  const whenSaved = (work) => (...args) => (isDirty() ? showError('Speichere zuerst deine Änderungen.') : work(...args));
+  form.append(dataSection({ onExport: whenSaved(onExport), onImport: whenSaved(onImport) }), shortcutSection());
   const save = async ({ close }) => {
     try {
       await onSave(updateSettings(settings, readValues(form, settings)));
       close('saved');
     } catch (error) {
-      showFormError(form.querySelector('.form-error'), `Nicht gespeichert: ${error.message}`);
+      showError(`Nicht gespeichert: ${error.message}`);
     }
   };
   const dialog = openDialog({
     title: 'Einstellungen',
     body: form,
+    isDirty,
     actions: [
-      { label: 'Standardfarben', quiet: true, onClick: () => resetColors(form) },
       { label: 'Abbrechen' },
       { label: 'Speichern', primary: true, onClick: save },
     ],
-  });
-  form.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
-      event.preventDefault();
-      save(dialog);
-    }
   });
   if (focus) form.querySelector(`[name="${focus}"]`)?.focus();
   return dialog.closed;

@@ -2,9 +2,8 @@
 // (zusammenführen per id, der neuere Stand nach `updated` gewinnt). Logik in backup.js.
 
 import { adoptSettings, backupFileName, createBackup, importSummary, mergeEntries, parseBackup } from './backup.js';
-import { ALL_FROM, ALL_TO } from './db.js';
 import { openDialog, showMessage } from './dialog.js';
-import { el } from './ui.js';
+import { countLabel, el } from './ui.js';
 
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 const REVOKE_DELAY_MS = 10000;
@@ -19,11 +18,11 @@ function download(file) {
 const canShareFile = (file) => Boolean(navigator.canShare?.({ files: [file] }));
 const share = (file) => navigator.share({ files: [file], title: SHARE_TITLE });
 
-/** Safari verlangt das Teilen direkt nach einem Tipp; war das Lesen der Daten zu langsam, ein zweiter Tipp. */
+/** Safari verlangt das Teilen direkt nach einem Tipp; kam es nicht dazu, bietet dieses Fenster einen zweiten an. */
 function offerShareTap(file, count, notify) {
   openDialog({
     title: 'Sicherung ist fertig',
-    body: `${count} Einträge in „${file.name}“. Tippe auf Teilen, um sie z. B. per AirDrop oder in „Dateien“ zu sichern.`,
+    body: `${countLabel(count)} in „${file.name}“. Tippe auf Teilen, um sie z. B. per AirDrop oder in „Dateien“ zu sichern.`,
     actions: [
       { label: 'Abbrechen' },
       {
@@ -33,12 +32,12 @@ function offerShareTap(file, count, notify) {
           try {
             await share(file);
             close('shared');
-            notify(`Sicherung geteilt: ${count} Einträge`);
+            notify(`Sicherung geteilt: ${countLabel(count)}`);
           } catch (error) {
             if (error.name === 'AbortError') return;
             close('failed');
             download(file);
-            notify(`Sicherung heruntergeladen: ${count} Einträge`);
+            notify(`Sicherung heruntergeladen: ${countLabel(count)}`);
           }
         },
       },
@@ -49,12 +48,12 @@ function offerShareTap(file, count, notify) {
 async function shareOrDownload(file, count, notify) {
   if (!canShareFile(file)) {
     download(file);
-    notify(`Sicherung heruntergeladen: ${count} Einträge`);
+    notify(`Sicherung heruntergeladen: ${countLabel(count)}`);
     return;
   }
   try {
     await share(file);
-    notify(`Sicherung geteilt: ${count} Einträge`);
+    notify(`Sicherung geteilt: ${countLabel(count)}`);
   } catch (error) {
     if (error.name === 'AbortError') return;
     if (error.name !== 'NotAllowedError') throw error;
@@ -62,10 +61,9 @@ async function shareOrDownload(file, count, notify) {
   }
 }
 
-/** @param {{ store: object, settings: object, today: string, notify: (text: string) => void }} options */
-export async function exportData({ store, settings, today, notify }) {
+/** @param {{ entries: object[], settings: object, today: string, notify: (text: string) => void }} options */
+export async function exportData({ entries, settings, today, notify }) {
   try {
-    const entries = await store.getEntries(ALL_FROM, ALL_TO);
     const backup = createBackup({ entries, settings, now: new Date() });
     const file = new File([JSON.stringify(backup, null, 2)], backupFileName(today), { type: 'application/json' });
     await shareOrDownload(file, entries.length, notify);
@@ -79,21 +77,16 @@ async function readFile(file) {
   return file.text();
 }
 
-/**
- * @param {{ store: object, settings: object, file: File,
- *   saveSettings: (settings: object) => Promise<void>, reload: () => Promise<void> }} options
- */
-export async function importData({ store, settings, file, saveSettings, reload }) {
+/** @param {{ entries: object[], settings: object, file: File, planner: object }} options */
+export async function importData({ entries, settings, file, planner }) {
   let written = false;
   try {
     const parsed = parseBackup(await readFile(file));
-    const local = await store.getEntries(ALL_FROM, ALL_TO);
-    const { toWrite, ...counts } = mergeEntries(local, parsed.entries);
-    if (toWrite.length > 0) await store.putEntries(toWrite);
+    const { toWrite, ...counts } = mergeEntries(entries, parsed.entries);
+    if (toWrite.length > 0) await planner.commit({ put: toWrite });
     written = true;
     const settingsAdopted = adoptSettings(settings, parsed.settings);
-    if (settingsAdopted) await saveSettings(parsed.settings);
-    await reload();
+    if (settingsAdopted) await planner.saveSettings(parsed.settings);
     const lines = importSummary({ ...counts, invalid: parsed.invalid, settingsAdopted });
     openDialog({ title: 'Import abgeschlossen', body: el('div', { className: 'import-summary' }, lines.map((text) => el('p', { text }))) });
   } catch (error) {

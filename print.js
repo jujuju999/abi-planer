@@ -3,7 +3,7 @@
 
 import { rangeFor, weeksLabel } from './calendar.js';
 import { openDialog } from './dialog.js';
-import { formatDateLong } from './parser.js';
+import { formatDateLong } from './dates.js';
 import { $, el, formatMonthYear, formatWeekRange } from './ui.js';
 import { PRINT_BUILDERS, PRINT_ORIENTATION } from './views/print.js';
 
@@ -41,15 +41,15 @@ function choiceButton(kind, { cursor, current, onPick }) {
 }
 
 /**
- * Auswahlfenster. loadContext(kind) liefert die Daten für das Blatt (Einträge des Zeitraums usw.).
- * @param {{ cursor: string, current: string, loadContext: (kind: string) => Promise<object> }} options
+ * Auswahlfenster. contextFor(kind) liefert die Daten für das Blatt (Einträge des Zeitraums usw.).
+ * @param {{ cursor: string, current: string, contextFor: (kind: string) => object }} options
  */
-export function openPrintDialog({ cursor, current, loadContext }) {
+export function openPrintDialog({ cursor, current, contextFor }) {
   let dialog = null;
   const error = el('p', { className: 'form-error', attrs: { role: 'alert', hidden: true } });
-  const onPick = async (kind) => {
+  const onPick = (kind) => {
     try {
-      prepareSheet(kind, await loadContext(kind));
+      prepareSheet(kind, contextFor(kind));
       pinned = true;
       dialog.close('print');
       // Erst nach dem Schließen drucken, sonst erscheint das Fenster im Druck-Zeitpunkt noch auf dem Bildschirm.

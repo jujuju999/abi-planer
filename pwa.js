@@ -2,10 +2,11 @@
 // Auf dem Entwicklungsrechner (127.0.0.1/localhost) ist der Service Worker aus, damit nie alte Dateien
 // laufen; mit "?sw" in der Adresse lässt er sich dort zum Testen einschalten.
 
+import { readFlag, writeFlag } from './flags.js';
 import { el, icon } from './ui.js';
 
 const DEV_HOSTS = Object.freeze(['localhost', '127.0.0.1', '[::1]']);
-const HINT_KEY = 'abi-planer.installHint';
+const HINT_FLAG = 'installHint';
 const HINT_DISMISSED = 'dismissed';
 
 // ---------- Reine Regeln (getestet in tests.html) ----------
@@ -86,22 +87,6 @@ export async function registerServiceWorker({ onUpdate, onError }) {
 
 // ---------- Anleitung "Zum Home-Bildschirm" ----------
 
-function readDismissed() {
-  try {
-    return localStorage.getItem(HINT_KEY) === HINT_DISMISSED;
-  } catch {
-    return false;
-  }
-}
-
-function storeDismissed() {
-  try {
-    localStorage.setItem(HINT_KEY, HINT_DISMISSED);
-  } catch {
-    // Ohne Speicher erscheint die Anleitung beim nächsten Start wieder – mehr passiert nicht.
-  }
-}
-
 function hintContent(onClose) {
   return [
     el('img', { className: 'install-hint-icon', attrs: { src: './icons/apple-touch-icon.png', alt: '', width: '44', height: '44' } }),
@@ -110,9 +95,9 @@ function hintContent(onClose) {
       el('p', {}, [
         'Tippe in Safari auf ',
         el('span', { className: 'install-hint-step' }, [icon('share', 'icon icon-sm'), 'Teilen']),
-        ' und dann auf ',
+        ' (auf neueren iPhones erst auf die drei Punkte neben der Adresse) und dann auf ',
         el('span', { className: 'install-hint-step' }, [icon('add-box', 'icon icon-sm'), 'Zum Home-Bildschirm']),
-        '. Danach startet der Abi-Planer wie eine App, auch offline.',
+        ', eventuell unter „Mehr anzeigen“. Danach startet der Abi-Planer wie eine App, auch offline.',
       ]),
     ]),
     el('button', {
@@ -128,14 +113,14 @@ export function initInstallHint(root, { force = false } = {}) {
   const show = force || shouldShowInstallHint({
     apple: isAppleTouchDevice(navigator),
     standalone: isStandalone(),
-    dismissed: readDismissed(),
+    dismissed: readFlag(HINT_FLAG) === HINT_DISMISSED,
   });
   if (!show) {
     root.hidden = true;
     return;
   }
   root.replaceChildren(...hintContent(() => {
-    storeDismissed();
+    writeFlag(HINT_FLAG, HINT_DISMISSED);
     root.hidden = true;
   }));
   root.hidden = false;

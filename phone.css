@@ -1,5 +1,5 @@
-/* Abi-Planer – iPhone-Layout (bis 599 px Breite, ab 375 px durchdacht), Tab-Leiste,
-   Hinweise "Zum Home-Bildschirm" und "Neue Version", Bereich "Daten" in den Einstellungen.
+/* Abi-Planer – iPhone hochkant (bis 599 px Breite, ab 320 px geprüft) und quer (bis 480 px Höhe), Tab-Leiste,
+   Hinweise "Zum Home-Bildschirm" und "Neue Version".
    Nutzt nur die Variablen aus styles.css (:root). Wird nach side.css geladen. */
 
 /* ---------- Für alle Größen ---------- */
@@ -21,7 +21,7 @@
   align-items: flex-start;
   gap: var(--space-3);
   max-width: var(--content-max);
-  margin: 0 var(--space-4) var(--space-3);
+  margin: 0 var(--page-pad) var(--space-3);
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -32,47 +32,98 @@
 .install-hint-text { flex: 1; min-width: 0; }
 .install-hint-text h2 { font-size: var(--text-md); }
 .install-hint-text p { margin-top: 2px; font-size: var(--text-sm); color: var(--ink-soft); }
-.install-hint-step { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); font-weight: 600; white-space: nowrap; }
-.install-hint-step .icon { stroke-width: 2; }
+.install-hint-step { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.install-hint-step .icon { margin-right: 2px; stroke-width: 2; vertical-align: -3px; }
 .install-hint-close { flex: none; margin-top: calc(-1 * var(--space-2)); color: var(--ink-soft); }
 
-/* Hinweis "Neue Version – neu laden" */
-.update-bar {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--space-4) + var(--safe-bottom));
-  z-index: 8;
-  transform: translateX(-50%);
-  animation: toast-in 0.2s ease-out;
-}
-.update-bar[hidden] { display: none; }
+/* Hinweis "Neue Version – neu laden"; eine Meldung mit "Rückgängig" geht vor. */
+.update-bar { bottom: calc(var(--space-4) + var(--safe-bottom)); z-index: 8; }
+.update-bar[hidden], .app:has(.toast:not([hidden])) .update-bar { display: none; }
 .update-bar .btn { min-height: var(--tap); border-radius: 999px; white-space: nowrap; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }
-
-/* Einstellungen: Daten exportieren / importieren */
-.data-section { padding-top: var(--space-3); border-top: 1px solid var(--line); }
-.data-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.import-summary { display: flex; flex-direction: column; gap: var(--space-2); }
-
-@media (min-width: 768px) {
-  .install-hint { margin-inline: var(--space-6); }
-}
 
 @media (min-width: 1240px) {
   .install-hint { grid-area: hint; }
 }
 
-/* ---------- iPhone ---------- */
+/* ---------- iPhone hochkant und quer ---------- */
+
+@media (max-width: 599px), (max-width: 1239px) and (max-height: 480px) {
+  .label-long { display: none; }
+  .label-short { display: inline; }
+
+  /* Prüfungen: eine flache Leiste mit Titel, Countdown und Tag. */
+  .exams { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+  .exams-head { grid-area: 1 / 2; min-height: 0; }
+  .exams-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .exams-toggle { width: 60px; height: 100%; padding: 0; border-color: var(--line); font-size: var(--text-xs); line-height: 1.3; white-space: normal; }
+  .exam-list, .exams-empty { grid-area: 1 / 1; }
+  .is-past-list { grid-area: 2 / 1 / 3 / 3; margin: 0; }
+  .exam-list { padding-bottom: 0; scrollbar-width: none; }
+  .exam-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+  .exam-title { grid-area: 1 / 1 / 2 / 3; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+  .exam-countdown { grid-area: 2 / 1; margin: 0; font-size: 0.9375rem; }
+  .exam-when { grid-area: 2 / 2; }
+  .exam-time, .exam-subject { display: none; }
+
+  /* Die Kalenderwoche steht schon in der Leiste oben. */
+  .week .view-head { display: none; }
+}
+
+/* ---------- iPhone quer: kaum Höhe, also Kopf in einer Zeile, Eingabe und Prüfungen nebeneinander ---------- */
+
+@media (min-width: 600px) and (max-width: 1239px) and (max-height: 480px) {
+  .app {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto auto auto 1fr;
+    grid-template-areas: "header header" "hint hint" "quick side" "toolbar toolbar" "notices notices" "view view";
+  }
+  .app-header { grid-area: header; width: 100%; align-items: center; padding-block: var(--space-2); }
+  .install-hint { grid-area: hint; }
+  .quick { grid-area: quick; width: 100%; padding-right: var(--space-2); }
+  .side { grid-area: side; width: 100%; padding-left: 0; }
+  .toolbar { grid-area: toolbar; width: 100%; }
+  .notices { grid-area: notices; }
+  .view { grid-area: view; width: 100%; }
+
+  .app-title { font-size: var(--text-lg); white-space: nowrap; }
+  .app-date { display: none; } /* neben der Notch reicht die Breite nicht; heute ist im Kalender markiert */
+  .countdown { display: flex; align-items: baseline; gap: var(--space-2); }
+  .header-actions { margin-right: calc(-1 * var(--space-3)); }
+  .exam-card { padding-block: var(--space-1); } /* so hoch wie das Eingabefeld daneben */
+  .toolbar { flex-wrap: nowrap; }
+  .toolbar .pager { order: 0; flex: 0 1 auto; }
+}
+
+/* ---------- iPhone hochkant ---------- */
 
 @media (max-width: 599px) {
   .app { padding-bottom: calc(var(--tabbar-h) + 96px + var(--safe-bottom)); }
 
+  /* Kopf in zwei Zeilen: Name, Datum und Knöpfe, darunter der Countdown. */
+  .app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main settings" "countdown countdown";
+    align-items: center;
+    gap: 0 var(--space-2);
+    padding-block: var(--space-2);
+  }
+  .app-title { font-size: var(--text-lg); }
+  .app-date { margin: 0; font-size: var(--text-xs); }
+  .header-actions { margin-right: calc(-1 * var(--space-3)); }
+  .countdown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); text-align: left; }
+
   /* Tab-Leiste unten statt der Umschalter oben. */
   .toolbar .segmented { display: none; }
   .toolbar { flex-wrap: nowrap; gap: var(--space-2); }
-  .toolbar .pager { order: 0; flex: 1 1 0; min-width: 0; gap: 0; justify-content: flex-start; }
+  .toolbar .pager { order: 0; flex: 1 1 0; min-width: 0; gap: 0; justify-content: flex-start; margin-left: calc(-1 * var(--space-3)); }
   .toolbar .pager-label { font-size: 0.9375rem; }
-  .pager-label .label-long { display: none; }
-  .pager-label .label-short { display: inline; }
   .toolbar .btn-today { flex: none; padding-inline: var(--space-3); }
 
   .tabbar {
@@ -101,12 +152,14 @@
   .tab[aria-pressed="true"] .icon { stroke-width: 2.2; }
 
   .fab { bottom: calc(var(--tabbar-h) + var(--space-3) + var(--safe-bottom)); }
-  .toast, .update-bar { bottom: calc(var(--tabbar-h) + var(--space-4) + var(--safe-bottom)); }
+  /* Solange Karten auf "Eintragen" warten, würde der Plus-Button ihre Felder verdecken. */
+  .app:has(.quick-card) .fab { display: none; }
+  .toast, .update-bar { left: calc(var(--space-4) + var(--safe-left)); bottom: calc(var(--tabbar-h) + var(--space-4) + var(--safe-bottom)); }
 
   /* Monat: farbige Punkte statt Text (Rot nur für Wichtiges und nahe Prüfungen). */
   .month-day { min-height: 56px; }
   .chips { flex-direction: row; flex-wrap: wrap; gap: 3px; padding: 2px 2px 0; }
-  .chip { width: var(--dot); height: var(--dot); padding: 0; border-radius: 50%; font-size: 0; background: var(--subject); box-shadow: none; }
+  .chip { width: var(--dot); height: var(--dot); padding: 0; border-radius: 50%; font-size: 0; background: var(--subject-line); box-shadow: none; }
   .chip.is-done { opacity: 0.35; }
   .chip.is-reward { background: var(--reward); box-shadow: none; }
   .chip.is-urgent { background: var(--accent); box-shadow: none; }
@@ -124,12 +177,34 @@
     padding-inline: 0;
     border-left: 0;
   }
-  .week-day { padding: var(--space-2) 0 var(--space-3); border-right: 0; border-bottom: 1px solid var(--line); }
+  .week-day { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: var(--space-1) 0; border-right: 0; border-bottom: 1px solid var(--line); }
   .week-day:last-child { border-bottom: 0; }
-  .week-day-head { border-bottom: 0; }
+  .week-day-head { align-items: center; margin: 0; border-bottom: 0; }
+  .week-day .entry-list { grid-area: 2 / 1 / 3 / 3; }
+  .week-day .check { margin: 0; }
+  .add-day { grid-area: 1 / 2; margin: 0; }
+  .is-collapsed .week-day.is-past { display: none; }
+  .past-days {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    margin-top: calc(-1 * var(--space-3));
+    border-bottom: 1px solid var(--line);
+    font-size: var(--text-sm);
+    text-align: left;
+  }
+  .past-days .muted { margin-left: auto; font-size: var(--text-xs); }
   .week-day.has-exam .week-day-head { border-top: 0; box-shadow: inset 3px 0 0 var(--ink); padding-left: var(--space-3); }
   .week-day.is-urgent .week-day-head { box-shadow: inset 3px 0 0 var(--accent); }
-  .week-day.is-today .week-day-head { box-shadow: inset 0 -2px 0 var(--ink); }
+  .week-day.is-today .week-day-head, .week-day.is-today .add-day { border: 0; border-radius: 0; box-shadow: inset 0 -2px 0 var(--ink); }
   .week-day.is-today.has-exam .week-day-head { box-shadow: inset 3px 0 0 var(--ink), inset 0 -2px 0 var(--ink); }
   .week-day.is-today.is-urgent .week-day-head { box-shadow: inset 3px 0 0 var(--accent), inset 0 -2px 0 var(--ink); }
+}
+
+/* Sehr schmal (iPhone SE der ersten Generation, "Größerer Text"): Zeitraum und Knöpfe der Fenster passen in eine Zeile. */
+@media (max-width: 359px) {
+  .toolbar .pager-label { font-size: 0.8125rem; }
+  .sheet-actions { gap: var(--space-1); }
+  .sheet-actions .btn:not(.btn-quiet) { padding: 0 var(--space-2); }
 }

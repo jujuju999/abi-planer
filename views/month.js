@@ -1,7 +1,7 @@
 // Monatsansicht: Raster Mo–So, farbige Chips (max. 3, sonst "+n"), Klausurtage hervorgehoben.
 
 import { groupByDate, hasExam, isUrgent, isUrgentExam, monthGrid, sortByTime } from '../calendar.js';
-import { el, emptyState, formatDayLong, icon, subjectOf } from '../ui.js';
+import { countLabel, el, emptyState, formatDayLong, icon, subjectOf } from '../ui.js';
 
 const MAX_CHIPS = 3;
 const WEEKDAY_NAMES = Object.freeze(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']);
@@ -9,7 +9,7 @@ const WEEKDAY_NAMES = Object.freeze(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']);
 export const MONTH_EXAMPLES = Object.freeze([
   'in 2 Wochen Englisch Klausur',
   'nächste Woche Mittwoch Deutsch Erörterung üben',
-  'am Wochenende chillen',
+  'jeden Dienstag um 17 Uhr Nachhilfe',
 ]);
 
 function chip(entry, { settings, today }) {
@@ -20,10 +20,7 @@ function chip(entry, { settings, today }) {
   }, [entry.kind === 'belohnung' ? icon('star', 'icon icon-xs') : null, el('span', { text: entry.title })]);
 }
 
-function dayLabel(iso, list) {
-  const count = list.length === 1 ? '1 Eintrag' : `${list.length} Einträge`;
-  return `${formatDayLong(iso)}, ${list.length ? count : 'frei'}${hasExam(list) ? ', Klausur' : ''}`;
-}
+const dayLabel = (iso, list) => `${formatDayLong(iso)}, ${list.length ? countLabel(list.length) : 'frei'}${hasExam(list) ? ', Klausur' : ''}`;
 
 function dayCell(iso, { month, today, byDate, settings, actions }) {
   const list = sortByTime(byDate[iso] ?? []);
@@ -38,7 +35,7 @@ function dayCell(iso, { month, today, byDate, settings, actions }) {
   return el('button', {
     className: classes.filter(Boolean).join(' '),
     attrs: { type: 'button', 'aria-label': dayLabel(iso, list) },
-    dataset: { date: iso },
+    dataset: { date: iso, key: iso },
     on: { click: () => actions.openDay(iso) },
   }, [
     el('span', { className: 'month-day-head' }, [
