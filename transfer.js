@@ -77,12 +77,12 @@ async function readFile(file) {
   return file.text();
 }
 
-/** @param {{ entries: object[], settings: object, file: File, planner: object }} options */
-export async function importData({ entries, settings, file, planner }) {
+/** @param {{ entries: object[], settings: object, file: File, planner: object, isSynced: boolean }} options isSynced: Der Abgleich läuft. */
+export async function importData({ entries, settings, file, planner, isSynced }) {
   let written = false;
   try {
     const parsed = parseBackup(await readFile(file));
-    const { toWrite, ...counts } = mergeEntries(entries, parsed.entries);
+    const { toWrite, ...counts } = mergeEntries(entries, parsed.entries, isSynced ? Date.now() : null);
     if (toWrite.length > 0) await planner.commit({ put: toWrite });
     written = true;
     const settingsAdopted = adoptSettings(settings, parsed.settings);

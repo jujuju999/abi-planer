@@ -103,6 +103,7 @@ Merker, die nur ein Gerät betreffen, liegen über `flags.js` in localStorage: `
 - `--glow` ist die Fachfarbe leuchtend (für Flächen im Weg), `--glow-deep` ihre Unterkante; "Sonstiges" nimmt `--neutral`.
 - Fachfarbe als Linie oder Punkt immer über `--subject-line`: Sie mischt etwas Schriftfarbe dazu, damit sie auf dem dunklen Grund zu sehen ist.
 - `:hover` nur in `@media (hover: hover)`, sonst bleibt der Zustand auf dem iPhone nach dem Tippen hängen. Auf Touch zeigt `:active` den Druck.
+- Gesperrte Knöpfe sind blass (`.btn:disabled`), damit man sieht, dass etwas läuft oder noch fehlt.
 - Knöpfe, Checkboxen und Leisten sind nicht als Text markierbar (`user-select: none`), damit langes Drücken nichts auswählt.
 - Breiten: iPhone hochkant bis 599 px, iPhone quer bis 480 px Höhe (und unter 1240 px Breite), ab 1000 px passen alle
   sieben Wochentage nebeneinander, ab 1240 px steht die Seitenleiste daneben. Geprüft ab 320 px.
@@ -317,6 +318,7 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 - Export über `navigator.share` mit Datei (Teilen-Menü, AirDrop, "Dateien"), sonst als Download.
 - Import: nur Felder aus dem Datenmodell, jeder Eintrag läuft durch `validateEntry` (ungültige werden gezählt und übersprungen).
   Zusammenführen per `id`: neu kommt dazu, bei gleicher id gewinnt der größere `updated`, bei Gleichstand bleibt der lokale.
+  Läuft der Abgleich, bekommt Neues dabei den aktuellen Zeitpunkt.
   Einstellungen werden nur übernommen, wenn auf dem Gerät noch die Standardwerte stehen (z. B. neues iPhone).
 - Erinnerung (`backupReminder`): ab 10 Einträgen, wenn nach einer Woche noch nie oder seit 4 Wochen nicht gesichert wurde.
   "Später" blendet sie für 7 Tage aus.
@@ -334,12 +336,23 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
   Verbindung zurückkommt.
 - **Wer gewinnt:** je Eintrag der größere `updated`. `nextUpdated` macht ihn immer größer als den alten Stand, deshalb schaden
   falsch gehende Uhren nicht. Die Einstellungen laufen als Eintrag mit der id `settings` mit.
-- **Erstes Verbinden:** Alles von beiden Geräten kommt zusammen, frühere Löschungen zählen nicht, gleiche Einträge werden
-  zusammengelegt (`duplicateIds`). Die Einstellungen kommen vom ersten Gerät.
+- **Löschen** wird als verschlüsseltes "nichts" hochgeladen, `deleted` bleibt in der Datenbank immer `false`. So kann nur
+  löschen, wer den Code hat. Was die Datenbank selbst als gelöscht meldet, zählt nicht.
+- **Erstes Verbinden:** Alles von beiden Geräten kommt zusammen, frühere Löschungen zählen nicht. Zusammengelegt wird nur,
+  was bis auf "erledigt" ganz gleich ist und einmal von hier, einmal von dort kommt (`duplicateIds`); mit anderer Notiz oder
+  zweimal auf demselben Gerät bleibt es doppelt. Die Einstellungen kommen vom ersten Gerät.
+- **Klappt der erste Durchgang nicht,** ist das Gerät trotzdem verbunden und holt ihn nach. Dafür liegen im Speicher `sync`
+  die möglichen Doppelten (`twins`) und beim Starten der Code (`newCode`), damit ein neuer Versuch keinen zweiten Platz belegt.
+- **Import bei laufendem Abgleich:** Erst wird das Neueste geholt. Was dann noch fehlt, zählt als gerade geändert, sonst nimmt
+  eine frühere Löschung es gleich wieder weg (`importFile` in `app.js`, `mergeEntries`). Bis dahin steht ein Wartefenster da.
+- **Durchgänge:** nie zwei gleichzeitig. Kommt während eines Durchgangs etwas dazu oder die App zurück, folgt gleich noch einer (`now`).
+- Ein Eintrag über rund 75.000 Zeichen passt nicht in die Datenbank. Er bleibt auf dem Gerät, der Hinweis nennt ihn, alles andere läuft weiter.
+- Gezeigt werden nur eigene Meldungen (`syncError`), nie der meist englische Text vom Browser.
 - Änderungen von anderen Geräten gehen über `planner.applyRemote` (nicht vorgemerkt, kein "Rückgängig").
 - Im Ersatzspeicher (localStorage) gibt es keinen Abgleich.
 - `DB_VERSION` nie senken: Eine ältere App könnte die Datenbank auf den Geräten nicht mehr öffnen.
 - Der Hinweis über der Ansicht kommt nur bei echten Problemen (`syncProblem`), nicht bei jeder kurzen Funkstille.
+  Ein Tipp darauf öffnet die Einstellungen gleich beim Abgleich.
 
 ## Code-Konventionen
 

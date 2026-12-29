@@ -3,6 +3,7 @@
 // wenn auf diesem Gerät noch die Standardwerte stehen (z. B. neues iPhone).
 
 import { DEFAULT_SETTINGS, ENTRY_FIELDS, mergeSettings, pickFields, validateEntry, validateSettings } from './db.js';
+import { nextUpdated } from './sync-rules.js';
 
 export const BACKUP_FORMAT = 'abi-planer-backup';
 export const BACKUP_VERSION = 1;
@@ -66,14 +67,17 @@ function newestById(entries) {
 
 /**
  * Zusammenführen per id: Neues kommt dazu, ein neuerer Stand (updated) ersetzt den alten.
+ * @param {number | null} [addedAt] nur wenn der Abgleich läuft: Was hier fehlt, zählt als gerade geändert. Sonst nimmt eine
+ *   frühere Löschung es gleich wieder weg.
  * @returns {{ toWrite: object[], added: number, updated: number, unchanged: number }}
  */
-export function mergeEntries(local, incoming) {
+export function mergeEntries(local, incoming, addedAt = null) {
   const localById = new Map(local.map((entry) => [entry.id, entry]));
   const candidates = [...newestById(incoming).values()];
   const isNew = (entry) => !localById.has(entry.id);
   const isNewer = (entry) => !isNew(entry) && entry.updated > localById.get(entry.id).updated;
-  const toWrite = candidates.filter((entry) => isNew(entry) || isNewer(entry));
+  const renew = (entry) => (addedAt !== null && isNew(entry) ? { ...entry, updated: nextUpdated(entry.updated + 1, addedAt) } : entry);
+  const toWrite = candidates.filter((entry) => isNew(entry) || isNewer(entry)).map(renew);
   const added = toWrite.filter(isNew).length;
   return { toWrite, added, updated: toWrite.length - added, unchanged: candidates.length - toWrite.length };
 }

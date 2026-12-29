@@ -41,6 +41,14 @@ test('mergeEntries: neu dazu, neuerer Stand (updated) gewinnt, älterer und glei
   assertEqual([result.added, result.updated, result.unchanged], [1, 1, 2]);
   assertEqual(local[0].title, 'lokal alt');
 });
+test('mergeEntries: läuft der Abgleich, zählt Zurückgeholtes als gerade geändert, sonst nimmt eine frühere Löschung es wieder weg', () => {
+  const local = [entryAt({ id: 'a' }, 100)];
+  const incoming = [entryAt({ id: 'a', title: 'neuer Stand' }, 200), entryAt({ id: 'b' }, 50)];
+  assertEqual(backup.mergeEntries(local, incoming, 999).toWrite.map((e) => [e.id, e.updated]), [['a', 200], ['b', 999]]);
+  assertEqual(backup.mergeEntries(local, incoming).toWrite.map((e) => [e.id, e.updated]), [['a', 200], ['b', 50]]);
+  assertEqual(backup.mergeEntries([], [entryAt({ id: 'z' }, 5000)], 999).toWrite[0].updated, 5002, 'Uhr des anderen Geräts geht vor: größer als dessen Löschung (5001)');
+  assertEqual(incoming[1].updated, 50);
+});
 test('mergeEntries: doppelte ids in der Datei – der neueste Stand zählt', () => {
   const incoming = [entryAt({ id: 'a', title: 'alt' }, 100), entryAt({ id: 'a', title: 'neu' }, 300), entryAt({ id: 'a', title: 'mittel' }, 200)];
   const result = backup.mergeEntries([], incoming);

@@ -11,28 +11,39 @@ const MESSAGES = Object.freeze({
   PGRST202: 'Die Datenbank ist noch nicht eingerichtet.',
 });
 
-/** `code`: "offline" ohne Verbindung, sonst der Name des Fehlers aus der Datenbank. */
-const syncError = (message, code) => Object.assign(new Error(message), { code });
+/** Fehler mit verständlicher Meldung. `code`: "offline" ohne Verbindung, sonst der Name des Fehlers aus der Datenbank. */
+const syncError = (message, code) => Object.assign(new Error(message), { name: 'SyncError', code });
 
+/** Bricht die Verbindung mitten in der Antwort ab, zählt das auch als offline. */
 async function request(name, body) {
   try {
-    return await fetch(`${SYNC_URL}/rest/v1/rpc/${name}`, {
+    const response = await fetch(`${SYNC_URL}/rest/v1/rpc/${name}`, {
       method: 'POST',
       cache: 'no-store',
       headers: { apikey: PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    return { isOk: response.ok, status: response.status, text: await response.text() };
   } catch {
     throw syncError('Keine Verbindung. Deine Änderungen sind hier gespeichert und werden nachgeholt.', 'offline');
   }
 }
 
+/** @returns {any} undefined, wenn etwas anderes als die Datenbank antwortet, z. B. die Anmeldeseite eines WLANs */
+function parseJson(text) {
+  try {
+    return text === '' ? null : JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Ruft eine der Funktionen planner_create, planner_sync oder planner_delete auf. */
 export async function callServer(name, body) {
-  const response = await request(name, body);
-  if (response.ok) return response.status === 204 ? null : response.json();
-  const { code, message } = await response.json().catch(() => ({}));
-  const known = [message, code].find((key) => Object.hasOwn(MESSAGES, key));
-  throw syncError(MESSAGES[known] ?? `Der Abgleich antwortet gerade nicht (${response.status}). Deine Änderungen sind hier gespeichert.`, known);
+  const { isOk, status, text } = await request(name, body);
+  const answer = parseJson(text);
+  if (isOk && answer !== undefined) return answer;
+  const known = [answer?.message, answer?.code].find((key) => Object.hasOwn(MESSAGES, key));
+  throw syncError(MESSAGES[known] ?? `Der Abgleich antwortet gerade nicht (${status}). Deine Änderungen sind hier gespeichert.`, known);
 }

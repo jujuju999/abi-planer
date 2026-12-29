@@ -1,5 +1,6 @@
 // Abgleich: Code und Verschlüsselung, Regeln und zwei Geräte mit einer nachgebauten Datenbank.
 
+import { mergeEntries } from '../backup.js';
 import { ALL_FROM, ALL_TO, openIdbStore, updateEntry } from '../db.js';
 import { createPlanner } from '../planner.js';
 import { createSync } from '../sync.js';
@@ -42,9 +43,16 @@ test('pickRemote: übernimmt nur Neueres, Löschungen nur für Vorhandenes', () 
   const { put, remove, settings, newer } = pickRemote(remote, new Map([['alt', 5], ['weg', 5]]), new Map([['hier gelöscht', 7]]));
   assertEqual([put.map((e) => e.id), remove, settings.data.dayStart, newer.length], [['neu'], ['weg'], 6, 4]);
 });
-test('duplicateIds: gleicher Eintrag von zwei Geräten, der neuere bleibt', () => {
-  const list = [sample({ id: 'a', title: 'Gym', time: '13:15', updated: 1 }), sample({ id: 'b', title: 'gym ', time: '13:15', updated: 2 }), sample({ id: 'c', title: 'Gym', time: '18:00', updated: 1 })];
-  assertEqual(duplicateIds(list), ['a']);
+test('duplicateIds: derselbe Eintrag von zwei Geräten, der neuere bleibt, ein abgehakter immer', () => {
+  const gym = (id, fields) => sample({ id, title: 'Gym', time: '13:15', ...fields });
+  assertEqual(duplicateIds([gym('hier', { updated: 1 })], [gym('dort', { title: 'gym ', updated: 2 })]), ['hier']);
+  assertEqual(duplicateIds([gym('hier', { updated: 1, done: true })], [gym('dort', { updated: 2 })]), ['dort']);
+});
+test('duplicateIds: zwei gleiche auf einem Gerät und alles, was sich unterscheidet, bleiben', () => {
+  const block = (id, fields) => sample({ id, title: 'Mathe', kind: 'lernen', ...fields });
+  assertEqual(duplicateIds([block('a'), block('b')], []), []);
+  assertEqual(duplicateIds([block('a', { updated: 1 }), block('b', { updated: 1 })], [block('c', { updated: 2 })]), ['a'], 'nur ein Paar');
+  assertEqual(duplicateIds([block('a', { note: 'S. 40' }), block('b', { dur: 60 }), block('c', { prio: true })], [block('d'), block('e'), block('f')]), []);
 });
 test('syncProblem: Hinweis bei einem Fehler oder nach einem Tag ohne Verbindung', () => {
   const day = 24 * 60 * 60 * 1000;
@@ -55,11 +63,17 @@ test('syncProblem: Hinweis bei einem Fehler oder nach einem Tag ohne Verbindung'
 
 // ---------- Zwei Geräte ----------
 
+const offline = () => Object.assign(new Error('Keine Verbindung.'), { code: 'offline' });
+const refused = (code) => Object.assign(new Error('Der Abgleich antwortet gerade nicht (400).'), { code });
+
 /** Nachbau von supabase/schema.sql: Je Eintrag gewinnt der größere Zeitpunkt, Verlierer bekommen den gültigen Stand zurück. */
 function fakeServer() {
   const spaces = new Map();
   const server = { isOnline: true, spaces, beforeAnswer: async () => undefined };
+  const isAllowed = ({ updated, deleted, payload }) => Number.isInteger(updated) && updated > 0
+    && (deleted || (typeof payload === 'string' && payload.length <= 100000));
   function exchange(space, after, incoming) {
+    if (incoming.length > 200 || !incoming.every(isAllowed)) throw refused();
     if (incoming.length > 0) space.rev += 1;
     const isLost = ({ id, updated }) => (space.items.get(id)?.updated ?? 0) >= updated;
     const lost = incoming.filter(isLost).map(({ id }) => id);
@@ -67,14 +81,23 @@ function fakeServer() {
     const isNews = (item) => item.rev > after && (incoming.length === 0 || item.rev < space.rev);
     return { rev: space.rev, items: [...space.items.values()].filter((item) => isNews(item) || lost.includes(item.id)) };
   }
-  server.call = async (name, { p_space: id, p_after: after, p_items: incoming }) => {
-    if (!server.isOnline) throw Object.assign(new Error('Keine Verbindung.'), { code: 'offline' });
-    if (name === 'planner_create') return void spaces.set(id, { rev: 0, items: new Map() });
+  function create(id) {
+    if (spaces.has(id)) return null;
+    if (spaces.size >= 3) throw refused('planner_full');
+    spaces.set(id, { rev: 0, items: new Map() });
+    return null;
+  }
+  function answer(name, { p_space: id, p_after: after, p_items: incoming }) {
+    if (name === 'planner_create') return create(id);
     if (name === 'planner_delete') return void spaces.delete(id);
     if (!spaces.has(id)) throw Object.assign(new Error('Zu diesem Code gibt es keinen Abgleich.'), { code: 'planner_unknown_space' });
-    const answer = exchange(spaces.get(id), after, incoming);
-    await server.beforeAnswer();
-    return answer;
+    return exchange(spaces.get(id), after, incoming);
+  }
+  server.call = async (name, body) => {
+    if (!server.isOnline) throw offline();
+    const result = answer(name, body);
+    await server.beforeAnswer(name, body);
+    return result;
   };
   return server;
 }
@@ -177,4 +200,189 @@ test('Abgleich: falscher Code verändert nichts, überall beenden löscht die Da
   mac.sync.subscribe((next) => { status = next; });
   await messageOf(() => mac.sync.now());
   assertEqual([status.state, status.message.startsWith('Der Abgleich wurde auf einem anderen Gerät beendet'), await mac.titles()], ['error', true, ['Gym']]);
+}));
+
+// ---------- Was schiefgehen kann ----------
+const statusOf = (sync) => { let status = null; sync.subscribe((next) => { status = next; })(); return status; };
+const spaceIn = (server) => [...server.spaces.values()][0];
+
+test('Abgleich: beim Verbinden bleibt, was es auf einem Gerät zweimal gibt oder was eine andere Notiz hat', () => withDevices(async ({ mac, phone }) => {
+  await mac.planner.commit({ put: [entryAt({ id: 'm1', title: 'Block' }, 1), entryAt({ id: 'm2', title: 'Block' }, 2), entryAt({ id: 'm3', title: 'Arzt', note: 'Karte mitnehmen' }, 1)] });
+  await phone.planner.commit({ put: [entryAt({ id: 'p1', title: 'Arzt' }, 9)] });
+}, async ({ mac, phone }) => {
+  assertEqual([await mac.titles(), await phone.titles()], [['Arzt', 'Arzt', 'Block', 'Block'], ['Arzt', 'Arzt', 'Block', 'Block']]);
+  assertEqual((await phone.store.getEntry('m3')).note, 'Karte mitnehmen');
+}));
+test('Abgleich: eine Sicherung holt Gelöschtes zurück, auch wenn die Löschung schon überall angekommen ist', () => withDevices(({ mac }) => mac.add('Gym', { note: 'Beine' }), async ({ mac, phone, both }) => {
+  const backup = await mac.store.getEntries(ALL_FROM, ALL_TO);
+  await mac.planner.commit({ remove: backup.map(({ id }) => id) });
+  await both();
+  const { toWrite, added } = mergeEntries([], backup, Date.now());
+  await mac.planner.commit({ put: toWrite });
+  await both();
+  assertEqual([added, await mac.titles(), await phone.titles(), (await phone.find('Gym'))?.note], [1, ['Gym'], ['Gym'], 'Beine']);
+}));
+test('Abgleich: Rückgängig gewinnt auch, wenn der Eintrag von einem Gerät mit vorgehender Uhr stammt', () => withDevices(async ({ mac }) => {
+  await mac.planner.commit({ put: [entryAt({ id: 'z', title: 'Zukunft' }, Date.now() + 60 * 60 * 1000)] });
+}, async ({ mac, phone, both }) => {
+  await mac.planner.commit({ remove: ['z'] });
+  await both();
+  assertEqual(await phone.titles(), []);
+  await mac.planner.undo();
+  await both();
+  assertEqual([await mac.titles(), await phone.titles()], [['Zukunft'], ['Zukunft']]);
+}));
+test('Abgleich: ein Eintrag ohne brauchbaren Zeitstempel (von Hand gebaute Datei) hält nichts auf', () => withDevices(async ({ mac }) => {
+  await mac.planner.commit({ put: [entryAt({ id: 'null', title: 'Ohne Zeit' }, 0), entryAt({ id: 'komma', title: 'Krumme Zeit' }, 1700000000000.25)] });
+  await mac.add('Gym');
+}, async ({ mac, phone }) => {
+  assertEqual([await phone.titles(), await mac.store.getPending()], [['Gym', 'Krumme Zeit', 'Ohne Zeit'], []]);
+}));
+test('Abgleich: eine riesige Notiz bleibt auf dem Gerät, alles andere gleicht sich ab, und der Hinweis nennt den Eintrag', () => withDevices(async ({ mac, phone }) => {
+  await mac.add('Gym', { time: '10:00' });
+  await phone.add('Gym', { time: '10:00' });
+  await phone.add('Riesig', { note: 'ü'.repeat(40000) });
+  await phone.planner.commit({ put: Array.from({ length: 250 }, (_, i) => entryAt({ id: `n${i}`, title: `Nr. ${i}` }, i + 1)) });
+}, async ({ mac, phone, both }) => {
+  assertEqual([(await mac.titles()).length, await mac.find('Riesig')], [251, undefined], 'Gym nur einmal, dazu 250 andere');
+  assertEqual(statusOf(phone.sync).message, '„Riesig“ ist zu lang für den Abgleich. Kürze die Notiz.');
+  await phone.planner.update(await phone.find('Riesig'), { note: 'kurz' });
+  await both();
+  assertEqual([(await mac.find('Riesig')).note, statusOf(phone.sync).state], ['kurz', 'ok']);
+}));
+test('Abgleich: was ganz am Ende eines Durchgangs dazukommt, folgt gleich danach', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac, phone }) => {
+  const { getSync } = mac.store;
+  let later = null;
+  mac.store.getSync = async (name) => {
+    if (name === 'twins' && !later) {
+      await mac.add('Kino');
+      later = mac.sync.now();
+    }
+    return getSync(name);
+  };
+  await mac.sync.now();
+  await later;
+  await phone.sync.now();
+  assertEqual([await mac.store.getPending(), await phone.titles()], [[], ['Gym', 'Kino']]);
+}));
+test('Abgleich: ein Eintrag, der zu lang war und gelöscht wird, hinterlässt keinen Hinweis', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac }) => {
+  await mac.add('Riesig', { note: 'x'.repeat(80000) });
+  await mac.sync.now();
+  await mac.planner.commit({ remove: [(await mac.find('Riesig')).id] });
+  await mac.sync.now();
+  assertEqual([statusOf(mac.sync).state, await mac.store.getPending()], ['ok', []]);
+}));
+test('Abgleich: mehr als 200 Einträge kommen alle an', () => withDevices(async ({ mac }) => {
+  await mac.planner.commit({ put: Array.from({ length: 450 }, (_, i) => entryAt({ id: `n${i}`, title: `Nr. ${i}` }, i + 1)) });
+}, async ({ phone }) => {
+  assertEqual((await phone.titles()).length, 450);
+}));
+test('Abgleich: Löschen kann nur ein Gerät mit dem Code, nicht die Datenbank', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac, phone, server, both }) => {
+  const space = spaceIn(server);
+  const { id } = await mac.find('Gym');
+  space.rev += 1;
+  space.items.set(id, { id, updated: Date.now() + 1e9, deleted: true, payload: null, rev: space.rev });
+  await both();
+  assertEqual([await mac.titles(), await phone.titles()], [['Gym'], ['Gym']]);
+}));
+test('Abgleich: gelöscht wird verschlüsselt, die Datenbank bekommt nur Kennung, Zeitpunkt und Text', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac, server, both }) => {
+  const { id } = await mac.find('Gym');
+  await mac.planner.commit({ remove: [id] });
+  await both();
+  const { deleted, payload } = spaceIn(server).items.get(id);
+  assertEqual([deleted, typeof payload], [false, 'string']);
+}));
+
+/** Ein Gerät mit eigenem Speicher; räumt danach auf. */
+async function withDevice(server, work) {
+  const device = await openDevice('abi-planer-test-single', server);
+  try { await work(device); } finally { await device.close(); }
+}
+const failOnce = (server, wanted) => {
+  let isFirst = true;
+  server.beforeAnswer = async (name, body) => {
+    if (!isFirst || !wanted(name, body)) return;
+    isFirst = false;
+    throw offline();
+  };
+};
+
+test('Abgleich starten: kommt nur die Antwort nicht an, belegt ein neuer Versuch keinen zweiten Platz', () => {
+  const server = fakeServer();
+  return withDevice(server, async ({ sync }) => {
+    failOnce(server, (name) => name === 'planner_create');
+    assertEqual(await messageOf(() => sync.createSpace()), 'Keine Verbindung.');
+    assertEqual(await sync.getCode(), undefined);
+    await sync.createSpace();
+    assertEqual([server.spaces.size, (await sync.getCode()).length], [1, 26]);
+  });
+});
+test('Abgleich starten: klappt der erste Durchgang nicht, läuft er trotzdem und holt alles nach', () => {
+  const server = fakeServer();
+  return withDevice(server, async ({ sync, add }) => {
+    await add('Gym');
+    failOnce(server, (name) => name === 'planner_sync');
+    await sync.createSpace();
+    assertEqual([(await sync.getCode()).length, statusOf(sync).state], [26, 'offline']);
+    await sync.now();
+    assertEqual([statusOf(sync).state, server.spaces.size, spaceIn(server).items.size], ['ok', 1, 2], 'der Eintrag und die Einstellungen');
+  });
+});
+test('Abgleich verbinden: klappt der erste Durchgang nicht, kommt alles später und Gleiches wird noch zusammengelegt', () => {
+  const server = fakeServer();
+  return withDevice(server, async (mac) => {
+    await mac.add('Doppelt', { time: '10:00' });
+    await mac.sync.createSpace();
+    const phone = await openDevice('abi-planer-test-phone', server);
+    try {
+      await phone.add('Doppelt', { time: '10:00' });
+      await phone.add('Nur Handy');
+      failOnce(server, (name, body) => name === 'planner_sync' && body.p_items.length > 0);
+      assertEqual(await phone.sync.join(await mac.sync.getCode()), false, 'verbunden, aber noch nicht fertig');
+      await phone.sync.now();
+      await mac.sync.now();
+      assertEqual([await phone.titles(), await mac.titles()], [['Doppelt', 'Nur Handy'], ['Doppelt', 'Nur Handy']]);
+    } finally { await phone.close(); }
+  });
+});
+test('Abgleich: wird er beendet, während eine Anfrage läuft, bleibt kein alter Stand zurück', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac, server }) => {
+  server.beforeAnswer = async (name) => { if (name === 'planner_sync') await mac.sync.leave({ isEverywhere: false }); };
+  await mac.sync.now();
+  assertEqual([await mac.sync.getCode(), await mac.store.getSync('rev'), await mac.titles()], [undefined, undefined, ['Gym']]);
+}));
+test('Abgleich: beenden und anders verbinden, während eine Anfrage läuft, schickt nichts mehr an den alten', () => withDevices(({ mac }) => mac.add('Doppelt', { time: '10:00' }), async ({ mac, server }) => {
+  const old = spaceIn(server);
+  await withDevice(server, async (ipad) => {
+    await ipad.add('Doppelt', { time: '10:00' });
+    await ipad.add('Kino');
+    await ipad.sync.createSpace();
+    const code = await ipad.sync.getCode();
+    let joined = null;
+    server.beforeAnswer = async () => {
+      if (joined) return;
+      joined = mac.sync.leave({ isEverywhere: false }).then(() => mac.sync.join(code));
+      while ((await mac.sync.getCode()) !== code) await new Promise((resolve) => { setTimeout(resolve, 1); });
+    };
+    const before = old.rev;
+    await mac.sync.now();
+    assertEqual([await joined, await mac.titles(), old.rev], [true, ['Doppelt', 'Kino'], before]);
+  });
+}));
+test('Abgleich: bricht eine Anfrage ab, während die App zurückkommt, folgt gleich noch ein Versuch', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac, phone, server }) => {
+  await phone.add('Kino');
+  await phone.sync.now();
+  let count = 0;
+  server.beforeAnswer = async () => {
+    count += 1;
+    if (count > 1) return;
+    mac.sync.now(); // iOS hat die App angehalten, die alte Anfrage ist verloren
+    throw offline();
+  };
+  await mac.sync.now();
+  assertEqual([await mac.titles(), statusOf(mac.sync).state, count], [['Gym', 'Kino'], 'ok', 2]);
+}));
+test('Abgleich: eine Fehlermeldung vom Browser wird nicht gezeigt, sondern ein verständlicher Satz', () => withDevices(({ mac }) => mac.add('Gym'), async ({ mac, server }) => {
+  server.beforeAnswer = async () => { throw new TypeError('Load failed'); };
+  await messageOf(() => mac.sync.now());
+  assertEqual(statusOf(mac.sync), { ...statusOf(mac.sync), state: 'error', message: 'Der Abgleich klappt gerade nicht. Deine Änderungen sind hier gespeichert.' });
 }));

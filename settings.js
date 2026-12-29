@@ -53,8 +53,7 @@ function buildForm(settings) {
 /** Bereich "Daten": Sicherung über das Teilen-Menü, Import aus einer Datei. */
 function dataSection({ onExport, onImport }) {
   const picker = el('input', {
-    className: 'visually-hidden',
-    attrs: { type: 'file', accept: '.json,application/json', tabindex: '-1', 'aria-hidden': 'true' },
+    attrs: { type: 'file', accept: '.json,application/json', hidden: true },
     on: { change: () => { if (picker.files[0]) onImport(picker.files[0]); } },
   });
   return el('div', { className: 'field field-wide settings-section' }, [
@@ -95,7 +94,8 @@ function readValues(form, settings) {
 /**
  * @param {{ getSettings: () => object, sync: object|null, onSave: (settings: object) => Promise<void>, onExport: () => void,
  *   onImport: (file: File) => void, focus?: string|null }} options
- * sync: Abgleich aus sync.js, null im Ersatzspeicher. focus: Name eines Feldes, das beim Öffnen den Fokus bekommt (z. B. 'abiDate').
+ * sync: Abgleich aus sync.js, null im Ersatzspeicher. focus: Name eines Feldes, das beim Öffnen den Fokus bekommt (z. B. 'abiDate'),
+ *   oder 'sync': Das Fenster zeigt gleich den Bereich "Abgleich".
  */
 export function openSettings({ getSettings, sync, onSave, onExport, onImport, focus = null }) {
   const settings = getSettings();
@@ -126,7 +126,8 @@ export function openSettings({ getSettings, sync, onSave, onExport, onImport, fo
       { label: 'Speichern', primary: true, onClick: save },
     ],
   });
-  if (focus) form.querySelector(`[name="${focus}"]`)?.focus();
+  if (focus === 'sync') syncArea?.ready.then(() => syncArea.node.scrollIntoView({ block: 'start' }));
+  else if (focus) form.querySelector(`[name="${focus}"]`)?.focus();
   dialog.closed.then(() => syncArea?.stop());
   return dialog.closed;
 }

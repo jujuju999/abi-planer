@@ -66,9 +66,10 @@ export async function createPlanner({ store, onChange, onError, onLocalChange = 
     if (!undoable) return false;
     const { put, remove } = undoable;
     undoable = null;
-    // Der neue Zeitpunkt muss auch größer sein als der einer vorgemerkten Löschung, sonst gewinnt sie beim Abgleich.
+    // Der neue Zeitpunkt muss auch größer sein als der einer Löschung oder Änderung, vorgemerkt oder schon hochgeladen (dann war er
+    // mindestens `updated + 1`), sonst gewinnt sie beim Abgleich.
     const pending = new Map((await store.getPending?.() ?? []).map(({ id, updated }) => [id, updated]));
-    const renewed = put.map((entry) => ({ ...entry, updated: nextUpdated(Math.max(entry.updated, pending.get(entry.id) ?? 0)) }));
+    const renewed = put.map((entry) => ({ ...entry, updated: nextUpdated(Math.max(entry.updated + 1, pending.get(entry.id) ?? 0)) }));
     await store.apply({ put: renewed, remove });
     await publish();
     onLocalChange();

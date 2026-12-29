@@ -236,7 +236,7 @@ async function openIdb(indexedDB, name) {
       db.createObjectStore('entries', { keyPath: 'id' }).createIndex('date', 'date');
     }
     if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
-    // Abgleich: was noch hochgeladen werden muss (auch Löschungen) und Code, Stand, Zeitpunkte
+    // Abgleich: was noch hochgeladen werden muss (auch Löschungen) und Code, Stand, Zeitpunkte, mögliche Doppelte
     if (!db.objectStoreNames.contains('pending')) db.createObjectStore('pending', { keyPath: 'id' });
     if (!db.objectStoreNames.contains('sync')) db.createObjectStore('sync');
   };
@@ -286,11 +286,12 @@ function createSyncStore({ run, read }) {
     putSync: (values) => write(['sync'], (sync) => Object.entries(values).forEach(([name, value]) => sync.put(value, name))),
     getPending: () => read('pending', (store) => store.getAll()),
     /** Verbinden: `items` wird vollständig hochgeladen, Vorgemerktes von früher zählt nicht mehr. */
-    beginSync: ({ code, items }) => write(['pending', 'sync'], (pending, sync) => {
+    beginSync: ({ code, items, twins }) => write(['pending', 'sync'], (pending, sync) => {
       pending.clear();
       items.forEach((item) => pending.put(item));
       sync.clear();
       sync.put(code, 'code');
+      sync.put(twins, 'twins');
     }),
     endSync: () => write(['pending', 'sync'], (pending, sync) => { pending.clear(); sync.clear(); }),
     /** Erledigtes abhaken; wurde derselbe Eintrag inzwischen wieder geändert, bleibt er vorgemerkt. */

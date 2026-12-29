@@ -5,7 +5,7 @@ import { backupReminder } from './backup.js';
 import { rangeFor, stepCursor } from './calendar.js';
 import { toISODate } from './dates.js';
 import { openStore } from './db.js';
-import { initDialogHost, showMessage } from './dialog.js';
+import { initDialogHost, openDialog, showMessage } from './dialog.js';
 import { centerToday, highlight, scrollToCurrentStation, scrollToTimelineFocus, scrollToViewStart, showToast } from './feedback.js';
 import { readFlag, writeFlag } from './flags.js';
 import { announcePeriod, renderCountdown, renderDate, renderTabbar, renderToolbar } from './header.js';
@@ -129,7 +129,7 @@ function render() {
   renderCountdown(context, { onSetAbiDate: () => showSettings({ focus: 'abiDate' }) });
   replaceContent($('#exams'), renderExams(context));
   replaceContent($('#side-extra'), ...(state.view === 'week' ? [weekSidebar(context.entries, state.settings)] : []));
-  replaceContent($('#notices'), ...renderNotices({ ...context, backupText: backupText(), onExport: exportEntries, onSnoozeBackup: snoozeBackup, onOpenSettings: () => showSettings() }));
+  replaceContent($('#notices'), ...renderNotices({ ...context, backupText: backupText(), onExport: exportEntries, onSnoozeBackup: snoozeBackup, onOpenSync: () => showSettings({ focus: 'sync' }) }));
   replaceContent($('#view'), RENDERERS[state.view](context));
   updatePathScroll();
   refreshPrintSheet();
@@ -154,6 +154,17 @@ function exportEntries() {
 
 // ---------- Fenster aus der Kopfleiste ----------
 
+/** Läuft der Abgleich, erst das Neueste holen: Was danach hier fehlt, wurde gelöscht oder gab es noch nie. */
+async function importFile(file) {
+  const isSynced = Boolean(await sync?.getCode());
+  if (isSynced) {
+    const wait = { label: 'Einen Moment …', primary: true, disabled: true };
+    openDialog({ title: 'Daten importieren', body: 'Zuerst wird das Neueste von deinen anderen Geräten geholt.', actions: [wait] }); // das Ergebnis ersetzt es
+    await sync.now().catch(() => undefined); // ohne Netz zählt der Stand von hier
+  }
+  await importData({ entries: state.entries, settings: state.settings, file, planner, isSynced });
+}
+
 function showSettings({ focus = null } = {}) {
   if (!state.settings) return;
   openSettings({
@@ -161,7 +172,7 @@ function showSettings({ focus = null } = {}) {
     sync,
     onSave: planner.saveSettings,
     onExport: exportEntries,
-    onImport: (file) => importData({ entries: state.entries, settings: state.settings, file, planner }),
+    onImport: importFile,
     focus,
   });
 }

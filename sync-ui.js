@@ -8,6 +8,8 @@ import { el, formatDayShort, icon } from './ui.js';
 
 const OFF_HINT = 'Im Moment liegt alles nur auf diesem Gerät. Mit dem Abgleich zeigen Mac, iPhone und iPad immer dasselbe. Deine Einträge werden verschlüsselt, bevor sie das Gerät verlassen.';
 const CODE_HINT = 'Gib diesen Code auf dem anderen Gerät an derselben Stelle ein. Wer ihn hat, kann deinen Planer lesen und ändern.';
+const JOINED_TEXT = 'Dieses Gerät zeigt jetzt dasselbe wie das andere. Änderungen gleichen sich von selbst ab.';
+const JOINED_LATER_TEXT = 'Der erste Abgleich hat noch nicht geklappt. Er wird von selbst nachgeholt. Den Stand siehst du in den Einstellungen unter „Abgleich“.';
 const LEAVE_HINT = 'Deine Einträge bleiben auf diesem Gerät. „Überall beenden“ löscht auch die Kopie in der Datenbank.';
 
 const timeLabel = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -72,7 +74,7 @@ async function copyCode(code, target) {
 
 /**
  * @param {object} sync aus sync.js
- * @returns {{ node: Node, stop: () => void }} stop beim Schließen des Fensters aufrufen
+ * @returns {{ node: Element, ready: Promise<void>, stop: () => void }} ready: Der Inhalt ist da. stop beim Schließen des Fensters aufrufen
  */
 export function syncSection(sync) {
   const content = el('div', { className: 'sync-content' });
@@ -111,9 +113,9 @@ export function syncSection(sync) {
   }));
 
   async function join(text) {
-    await sync.join(text);
+    const isComplete = await sync.join(text);
     // Schließt das Fenster: Es zeigt noch die alten Einstellungen dieses Geräts.
-    showMessage('Verbunden', 'Dieses Gerät zeigt jetzt dasselbe wie das andere. Änderungen gleichen sich von selbst ab.');
+    showMessage('Verbunden', isComplete ? JOINED_TEXT : JOINED_LATER_TEXT);
   }
 
   async function draw() {
@@ -128,6 +130,5 @@ export function syncSection(sync) {
     }));
     showStatus();
   }
-  draw();
-  return { node, stop };
+  return { node, ready: draw(), stop };
 }

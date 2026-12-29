@@ -9,6 +9,9 @@ const STALE_TEXT = 'Seit über einem Tag nicht abgeglichen. Auf deinen anderen G
 /** Zeitpunkt für eine Änderung: immer größer als der alte Stand, auch wenn die Uhren der Geräte voneinander abweichen. */
 export const nextUpdated = (previous = 0, now = Date.now()) => Math.max(now, previous + 1);
 
+/** Zeitpunkt für die Datenbank, sie nimmt nur ganze Zahlen ab 1. In von Hand gebauten Dateien fehlt er manchmal oder ist krumm. */
+export const stampOf = (updated) => Math.max(1, Math.ceil(updated));
+
 /**
  * Was von den anderen Geräten übernommen wird: nur, was neuer ist als hier.
  * @param {{ id: string, updated: number, deleted: boolean, data: object | null }[]} remote
@@ -26,18 +29,26 @@ export function pickRemote(remote, local, pending) {
   };
 }
 
-const contentKey = ({ date, time, title, subject, kind }) => [date, time, title.trim().toLowerCase(), subject, kind].join('|');
+const contentKey = ({ date, time, title, subject, kind, dur, prio, note }) =>
+  JSON.stringify([date, time, title.trim().toLowerCase(), subject, kind, dur, prio, note.trim()]);
 
-/** Derselbe Eintrag, auf zwei Geräten einzeln angelegt: Der neuere bleibt. @returns {string[]} ids der übrigen */
-export function duplicateIds(entries) {
-  const newestFirst = [...entries].sort((a, b) => b.updated - a.updated || a.id.localeCompare(b.id));
-  const kept = new Map();
-  return newestFirst.filter((entry) => {
-    const key = contentKey(entry);
-    if (kept.has(key)) return true;
-    kept.set(key, entry.id);
-    return false;
-  }).map((entry) => entry.id);
+/** Welcher von zwei gleichen übrig ist: der nicht abgehakte, sonst der ältere. */
+const spareOf = (a, b) => [a, b].sort((x, y) => Number(x.done) - Number(y.done) || x.updated - y.updated || x.id.localeCompare(y.id))[0];
+
+/**
+ * Derselbe Eintrag, auf zwei Geräten einzeln angelegt: Einer reicht. Unterscheidet sich etwas, z. B. die Notiz, bleiben beide.
+ * Zwei gleiche auf einem Gerät sind Absicht, darum bilden sich Paare nur zwischen hier und dort.
+ * @param {object[]} here Einträge, die es nur auf diesem Gerät gab
+ * @param {object[]} there Einträge, die es nur auf den anderen gab
+ * @returns {string[]} ids, die wegkönnen
+ */
+export function duplicateIds(here, there) {
+  const twins = new Map();
+  there.forEach((entry) => twins.set(contentKey(entry), [...(twins.get(contentKey(entry)) ?? []), entry]));
+  return here.flatMap((entry) => {
+    const twin = twins.get(contentKey(entry))?.shift();
+    return twin ? [spareOf(entry, twin).id] : [];
+  });
 }
 
 /** Text für den Hinweis über der Ansicht, sonst null: Der Abgleich wird abgelehnt, oder es gab einen Tag lang keine Verbindung. */

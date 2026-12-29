@@ -266,6 +266,7 @@ button, .check { touch-action: manipulation; }
 @media (hover: hover) { .btn-primary:hover { background: var(--ink); opacity: 0.88; } }
 .btn-quiet { border-color: transparent; background: none; box-shadow: none; color: var(--ink-soft); margin-right: auto; }
 .btn-today[aria-pressed="true"] { color: var(--ink-soft); }
+.btn:disabled { opacity: 0.5; pointer-events: none; }
 
 @media (min-width: 720px) {
   .pager { order: 0; flex: 1 1 auto; }
