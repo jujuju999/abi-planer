@@ -110,9 +110,13 @@
 .subject-color::-webkit-color-swatch { border: 0; border-radius: calc(var(--radius) - 4px); }
 .subject-color::-moz-color-swatch { border: 0; border-radius: calc(var(--radius) - 4px); }
 
-/* Weitere Bereiche unter den Fächern: Daten, Tastatur */
+/* Weitere Bereiche unter den Fächern: Abgleich, Daten, Tastatur */
 .settings-section { padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .data-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.sync-content { display: flex; flex-direction: column; gap: var(--space-2); }
+.sync-content .data-actions { margin-top: 0; }
+.sync-code { padding: var(--space-3); border-radius: var(--radius); background: var(--surface); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+.field .sync-input { letter-spacing: 0.04em; text-transform: uppercase; }
 .import-summary { display: flex; flex-direction: column; gap: var(--space-2); }
 
 .shortcuts { display: none; }

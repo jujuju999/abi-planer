@@ -1,8 +1,9 @@
-// Einstellungs-Fenster: Abi-Datum, Stunden der Tagesansicht, Fächer (Name und Farbe), Sicherung und Tastenkürzel.
+// Einstellungs-Fenster: Abi-Datum, Stunden der Tagesansicht, Fächer (Name und Farbe), Abgleich, Sicherung und Tastenkürzel.
 
 import { DEFAULT_SUBJECTS, updateSettings } from './db.js';
 import { openDialog } from './dialog.js';
 import { field, formError, select, showFormError } from './forms.js';
+import { syncSection } from './sync-ui.js';
 import { el, icon } from './ui.js';
 
 const SHORTCUTS = Object.freeze([
@@ -58,7 +59,7 @@ function dataSection({ onExport, onImport }) {
   });
   return el('div', { className: 'field field-wide settings-section' }, [
     el('span', { className: 'field-label', text: 'Daten' }),
-    el('p', { className: 'field-hint', text: 'Alles liegt nur auf diesem Gerät. Die Sicherung ist eine JSON-Datei, z. B. für AirDrop oder „Dateien“. Beim Import gewinnt je Eintrag der neuere Stand.' }),
+    el('p', { className: 'field-hint', text: 'Die Sicherung ist eine JSON-Datei, z. B. für AirDrop oder „Dateien“. Beim Import gewinnt je Eintrag der neuere Stand.' }),
     el('div', { className: 'data-actions' }, [
       el('button', { className: 'btn', attrs: { type: 'button' }, on: { click: onExport } }, [icon('upload', 'icon icon-sm'), 'Daten exportieren']),
       el('button', { className: 'btn', attrs: { type: 'button' }, on: { click: () => picker.click() } }, [icon('download', 'icon icon-sm'), 'Daten importieren']),
@@ -92,20 +93,25 @@ function readValues(form, settings) {
 }
 
 /**
- * @param {{ settings: object, onSave: (settings: object) => Promise<void>, onExport: () => void,
+ * @param {{ getSettings: () => object, sync: object|null, onSave: (settings: object) => Promise<void>, onExport: () => void,
  *   onImport: (file: File) => void, focus?: string|null }} options
- * focus: Name eines Feldes, das beim Öffnen den Fokus bekommt (z. B. 'abiDate').
+ * sync: Abgleich aus sync.js, null im Ersatzspeicher. focus: Name eines Feldes, das beim Öffnen den Fokus bekommt (z. B. 'abiDate').
  */
-export function openSettings({ settings, onSave, onExport, onImport, focus = null }) {
+export function openSettings({ getSettings, sync, onSave, onExport, onImport, focus = null }) {
+  const settings = getSettings();
   const form = buildForm(settings);
   const showError = (text) => showFormError(form.querySelector('.form-error'), text);
-  const isDirty = () => Object.entries(readValues(form, settings)).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(settings[key]));
+  const changes = () => Object.fromEntries(Object.entries(readValues(form, settings))
+    .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(settings[key])));
+  const isDirty = () => Object.keys(changes()).length > 0;
   /** Export und Import arbeiten mit den gespeicherten Einstellungen, nicht mit denen im Formular. */
   const whenSaved = (work) => (...args) => (isDirty() ? showError('Speichere zuerst deine Änderungen.') : work(...args));
-  form.append(dataSection({ onExport: whenSaved(onExport), onImport: whenSaved(onImport) }), shortcutSection());
+  const syncArea = sync && syncSection(sync);
+  form.append(...(syncArea ? [syncArea.node] : []), dataSection({ onExport: whenSaved(onExport), onImport: whenSaved(onImport) }), shortcutSection());
   const save = async ({ close }) => {
     try {
-      await onSave(updateSettings(settings, readValues(form, settings)));
+      // Nur das Geänderte speichern: Inzwischen können neuere Einstellungen von einem anderen Gerät da sein.
+      if (isDirty()) await onSave(updateSettings(getSettings(), changes()));
       close('saved');
     } catch (error) {
       showError(`Nicht gespeichert: ${error.message}`);
@@ -121,5 +127,6 @@ export function openSettings({ settings, onSave, onExport, onImport, focus = nul
     ],
   });
   if (focus) form.querySelector(`[name="${focus}"]`)?.focus();
+  dialog.closed.then(() => syncArea?.stop());
   return dialog.closed;
 }

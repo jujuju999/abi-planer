@@ -1,6 +1,7 @@
 // pwa.js und sw.js: Anleitung, Offline-Liste.
 
 import * as pwa from '../pwa.js';
+import { SYNC_URL } from '../sync-server.js';
 import { assertEqual, test } from './harness.js';
 
 test('shouldShowInstallHint: nur auf iPhone/iPad im Browser und nur bis zum Ausblenden', () => {
@@ -45,15 +46,16 @@ test('sw.js cacht jedes Modul, jedes Stylesheet und jedes Icon der App', async (
   }
 });
 
-// ---------- Keine fremden Hosts ----------
-test('index.html erlaubt dem Browser nur Dateien von der eigenen Adresse', async () => {
+// ---------- Keine fremden Hosts außer der eigenen Datenbank ----------
+test('index.html erlaubt dem Browser nur die eigene Adresse und für den Abgleich die eigene Datenbank', async () => {
   const html = await (await fetch('./index.html', { cache: 'no-store' })).text();
   const page = new DOMParser().parseFromString(html, 'text/html');
   const policy = page.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '';
   const rules = Object.fromEntries(policy.split(';').map((rule) => rule.trim().split(/\s+/)).map(([name, ...sources]) => [name, sources]));
   assertEqual(rules['default-src'], ["'none'"], 'was nicht erlaubt ist, ist verboten');
   assertEqual(rules['script-src'], ["'self'"], 'kein eingebettetes JavaScript');
-  assertEqual(rules['connect-src'], ["'self'"], 'keine Anfragen an andere');
-  const foreign = Object.values(rules).flat().filter((source) => !["'self'", "'none'", "'unsafe-inline'"].includes(source));
+  assertEqual(rules['connect-src'], ["'self'", SYNC_URL], 'Anfragen nur an die eigene Datenbank');
+  const foreign = Object.entries(rules).filter(([name]) => name !== 'connect-src').flatMap(([, sources]) => sources)
+    .filter((source) => !["'self'", "'none'", "'unsafe-inline'"].includes(source));
   assertEqual(foreign, [], 'keine fremde Adresse');
 });

@@ -2,6 +2,7 @@
 // Speicher: IndexedDB, Fallback localStorage. Beide Varianten haben dieselbe Schnittstelle.
 
 import { isISODate, isTime } from './dates.js';
+import { SETTINGS_ID, nextUpdated } from './sync-rules.js';
 
 // Zeitraum für "alle Einträge" (Prüfungen, Export): weiter als jedes realistische Datum.
 export const ALL_FROM = '1900-01-01';
@@ -33,7 +34,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 const DB_NAME = 'abi-planer';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // nie senken: Eine ältere App könnte die Datenbank auf den Geräten nicht mehr öffnen
 const LS_ENTRIES = 'abi-planer.entries';
 const LS_SETTINGS = 'abi-planer.settings';
 
@@ -92,9 +93,9 @@ export function createEntry(fields, now = Date.now()) {
   });
 }
 
-/** Geänderte Kopie eines Eintrags. `id` und `created` bleiben erhalten. */
+/** Geänderte Kopie eines Eintrags. `id` und `created` bleiben erhalten, `updated` wird immer größer. */
 export function updateEntry(entry, changes, now = Date.now()) {
-  return assertValid({ ...entry, ...pickFields(changes, CONTENT_FIELDS), updated: now });
+  return assertValid({ ...entry, ...pickFields(changes, CONTENT_FIELDS), updated: nextUpdated(entry.updated, now) });
 }
 
 /** Nur die Felder aus `values`, die sich gegenüber `entry` geändert haben. */
@@ -235,6 +236,9 @@ async function openIdb(indexedDB, name) {
       db.createObjectStore('entries', { keyPath: 'id' }).createIndex('date', 'date');
     }
     if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
+    // Abgleich: was noch hochgeladen werden muss (auch Löschungen) und Code, Stand, Zeitpunkte
+    if (!db.objectStoreNames.contains('pending')) db.createObjectStore('pending', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('sync')) db.createObjectStore('sync');
   };
   const opened = await promisify(request);
   // Öffnet eine neuere App-Version die Datenbank, gibt diese Verbindung sie frei.
@@ -261,10 +265,47 @@ async function connectIdb(indexedDB, name) {
   };
 }
 
+/** Eine Änderung zum Hochladen vormerken, in derselben Transaktion wie die Änderung selbst. */
+function notePending(pending, entries, { put, remove }) {
+  put.forEach(({ id, updated }) => pending.put({ id, updated, deleted: false }));
+  remove.forEach((id) => {
+    const request = entries.get(id);
+    request.onsuccess = () => { if (request.result) pending.put({ id, updated: nextUpdated(request.result.updated), deleted: true }); };
+  });
+}
+
+/** Der Teil des Speichers, den nur der Abgleich braucht (sync.js). */
+function createSyncStore({ run, read }) {
+  const write = (names, operation) => run((db) => {
+    const tx = db.transaction(names, 'readwrite');
+    operation(...names.map((name) => tx.objectStore(name)));
+    return transactionDone(tx);
+  });
+  return {
+    getSync: (name) => read('sync', (store) => store.get(name)),
+    putSync: (values) => write(['sync'], (sync) => Object.entries(values).forEach(([name, value]) => sync.put(value, name))),
+    getPending: () => read('pending', (store) => store.getAll()),
+    /** Verbinden: `items` wird vollständig hochgeladen, Vorgemerktes von früher zählt nicht mehr. */
+    beginSync: ({ code, items }) => write(['pending', 'sync'], (pending, sync) => {
+      pending.clear();
+      items.forEach((item) => pending.put(item));
+      sync.clear();
+      sync.put(code, 'code');
+    }),
+    endSync: () => write(['pending', 'sync'], (pending, sync) => { pending.clear(); sync.clear(); }),
+    /** Erledigtes abhaken; wurde derselbe Eintrag inzwischen wieder geändert, bleibt er vorgemerkt. */
+    settle: (items) => write(['pending'], (pending) => items.forEach(({ id, updated }) => {
+      const request = pending.get(id);
+      request.onsuccess = () => { if (request.result?.updated <= updated) pending.delete(id); };
+    })),
+  };
+}
+
 function createIdbStore({ run, close }) {
   const read = (name, operation) => run((db) => promisify(operation(db.transaction(name, 'readonly').objectStore(name))));
 
   return {
+    ...createSyncStore({ run, read }),
     kind: 'IndexedDB',
     async getEntries(from, to) {
       const entries = await read('entries', (store) => store.index('date').getAll(IDBKeyRange.bound(from, to)));
@@ -273,14 +314,15 @@ function createIdbStore({ run, close }) {
     async getEntry(id) {
       return (await read('entries', (store) => store.get(id))) ?? null;
     },
-    /** @param {Change} change @returns {Promise<Change>} die Gegenänderung */
-    async apply({ put = [], remove = [] }) {
+    /** @param {Change} change isRemote: kommt vom Abgleich und wird nicht wieder hochgeladen. @returns {Promise<Change>} die Gegenänderung */
+    async apply({ put = [], remove = [] }, { isRemote = false } = {}) {
       put.forEach(assertValid);
       const previous = await run(async (db) => {
-        const tx = db.transaction('entries', 'readwrite');
+        const tx = db.transaction(['entries', 'pending'], 'readwrite');
         const store = tx.objectStore('entries');
         // Anfragen laufen der Reihe nach: Das Lesen sieht den alten Stand, obwohl das Schreiben sofort folgt.
         const reads = touchedIds(put, remove).map((id) => promisify(store.get(id)));
+        if (!isRemote) notePending(tx.objectStore('pending'), store, { put, remove });
         put.forEach((entry) => store.put(entry));
         remove.forEach((id) => store.delete(id));
         const [stored] = await Promise.all([Promise.all(reads), transactionDone(tx)]);
@@ -291,10 +333,18 @@ function createIdbStore({ run, close }) {
     async getSettings() {
       return mergeSettings(await read('settings', (store) => store.get('main')));
     },
-    async putSettings(settings) {
+    /** remoteUpdated: Zeitpunkt der Änderung auf dem anderen Gerät, wenn sie vom Abgleich kommt. */
+    async putSettings(settings, { remoteUpdated = 0 } = {}) {
       await run((db) => {
-        const tx = db.transaction('settings', 'readwrite');
+        const tx = db.transaction(['settings', 'pending', 'sync'], 'readwrite');
+        const sync = tx.objectStore('sync');
         tx.objectStore('settings').put(settings, 'main');
+        const request = sync.get('settingsUpdated');
+        request.onsuccess = () => {
+          const updated = remoteUpdated || nextUpdated(request.result);
+          sync.put(updated, 'settingsUpdated');
+          if (!remoteUpdated) tx.objectStore('pending').put({ id: SETTINGS_ID, updated, deleted: false });
+        };
         return transactionDone(tx);
       });
       return settings;

@@ -17,6 +17,9 @@ import { initQuickEntry } from './quick-entry.js';
 import { openSearch } from './search.js';
 import { openSettings } from './settings.js';
 import { initSwipe } from './swipe.js';
+import { createSync } from './sync.js';
+import { syncProblem } from './sync-rules.js';
+import { callServer } from './sync-server.js';
 import { exportData, importData } from './transfer.js';
 import { $, replaceContent } from './ui.js';
 import { renderDay } from './views/day.js';
@@ -45,8 +48,10 @@ let state = Object.freeze({
   now: startTime.getTime(),
   showPastExams: false,
   showPastDays: false,
+  syncText: null,
 });
 let planner = null;
+let sync = null;
 let actions = null;
 let quickEntry = null;
 let updatePathScroll = null;
@@ -124,7 +129,7 @@ function render() {
   renderCountdown(context, { onSetAbiDate: () => showSettings({ focus: 'abiDate' }) });
   replaceContent($('#exams'), renderExams(context));
   replaceContent($('#side-extra'), ...(state.view === 'week' ? [weekSidebar(context.entries, state.settings)] : []));
-  replaceContent($('#notices'), ...renderNotices({ ...context, backupText: backupText(), onExport: exportEntries, onSnoozeBackup: snoozeBackup }));
+  replaceContent($('#notices'), ...renderNotices({ ...context, backupText: backupText(), onExport: exportEntries, onSnoozeBackup: snoozeBackup, onOpenSettings: () => showSettings() }));
   replaceContent($('#view'), RENDERERS[state.view](context));
   updatePathScroll();
   refreshPrintSheet();
@@ -152,7 +157,8 @@ function exportEntries() {
 function showSettings({ focus = null } = {}) {
   if (!state.settings) return;
   openSettings({
-    settings: state.settings,
+    getSettings: () => state.settings,
+    sync,
     onSave: planner.saveSettings,
     onExport: exportEntries,
     onImport: (file) => importData({ entries: state.entries, settings: state.settings, file, planner }),
@@ -242,14 +248,26 @@ function offerUpdate(apply) {
   $('#update-bar').hidden = false;
 }
 
+/** Abgleich mit den anderen Geräten. Neu gezeichnet wird nur, wenn ein Hinweis kommt oder geht. */
+function startSync(store) {
+  sync = createSync({ store, planner, call: callServer });
+  sync.subscribe((status) => {
+    if (status.state === 'busy') return;
+    const syncText = syncProblem(status, Date.now());
+    if (syncText !== state.syncText) setState({ syncText });
+  });
+  sync.start();
+}
+
 async function loadData() {
   try {
     const store = await openStore();
     const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel(CHANNEL_NAME) : null;
-    planner = await createPlanner({ store, channel, onChange: receiveData, onError: reportError });
+    planner = await createPlanner({ store, channel, onChange: receiveData, onError: reportError, onLocalChange: () => sync?.soon() });
     actions = createActions({ planner, getState: () => state, setState, navigate });
     render();
     scrollToCurrentStation('instant');
+    if (store.kind === 'IndexedDB') startSync(store); // der Ersatzspeicher kann sich nichts zum Hochladen merken
     navigator.storage?.persist?.().catch(() => undefined); // Bitte, die Daten nie von selbst zu löschen; ein Nein ändert nichts
     if (store.fallbackReason) showMessage('Speicher eingeschränkt', `${FALLBACK_NOTE} (${store.fallbackReason})`);
   } catch (error) {

@@ -2,6 +2,7 @@
 // merkt sich die letzte Gegenänderung (Rückgängig) und gleicht sich mit anderen offenen Fenstern ab.
 
 import { ALL_FROM, ALL_TO, updateEntry } from './db.js';
+import { nextUpdated } from './sync-rules.js';
 
 /** Aufträge der Reihe nach ausführen, damit sich zwei schnelle Änderungen nicht überholen. */
 function createQueue() {
@@ -27,10 +28,11 @@ function createReader(store, onChange) {
 
 /**
  * @param {{ store: object, onChange: (data: { entries: object[], settings: object }) => void,
- *   onError: (error: Error) => void, channel?: object | null }} options
- * onError: Fehler beim Abgleich im Hintergrund. channel: BroadcastChannel (oder Attrappe) zu den anderen Fenstern der App.
+ *   onError: (error: Error) => void, onLocalChange?: () => void, channel?: object | null }} options
+ * onError: Fehler beim Abgleich im Hintergrund. onLocalChange: Auf diesem Gerät wurde etwas geändert (für sync.js).
+ * channel: BroadcastChannel (oder Attrappe) zu den anderen Fenstern der App.
  */
-export async function createPlanner({ store, onChange, onError, channel = null }) {
+export async function createPlanner({ store, onChange, onError, onLocalChange = () => undefined, channel = null }) {
   const enqueue = createQueue();
   const refresh = createReader(store, onChange);
   let undoable = null;
@@ -43,6 +45,7 @@ export async function createPlanner({ store, onChange, onError, channel = null }
   async function applyChange(change) {
     undoable = await store.apply(change);
     await publish();
+    onLocalChange();
   }
 
   /** @param {{ put?: object[], remove?: string[] }} change */
@@ -63,14 +66,36 @@ export async function createPlanner({ store, onChange, onError, channel = null }
     if (!undoable) return false;
     const { put, remove } = undoable;
     undoable = null;
-    const updated = Date.now();
-    await store.apply({ put: put.map((entry) => ({ ...entry, updated })), remove });
+    // Der neue Zeitpunkt muss auch größer sein als der einer vorgemerkten Löschung, sonst gewinnt sie beim Abgleich.
+    const pending = new Map((await store.getPending?.() ?? []).map(({ id, updated }) => [id, updated]));
+    const renewed = put.map((entry) => ({ ...entry, updated: nextUpdated(Math.max(entry.updated, pending.get(entry.id) ?? 0)) }));
+    await store.apply({ put: renewed, remove });
     await publish();
+    onLocalChange();
     return true;
   });
 
   const saveSettings = (settings) => enqueue(async () => {
     await store.putSettings(settings);
+    await publish();
+    onLocalChange();
+  });
+
+  /** Änderung, die nicht von einem Tipp kommt: ohne "Rückgängig". */
+  const tidyUp = (change) => enqueue(async () => {
+    await applyChange(change);
+    undoable = null;
+  });
+
+  /**
+   * Änderungen von anderen Geräten übernehmen. Wurde dabei ein Eintrag geändert, den "Rückgängig" zurücksetzen würde, entfällt es.
+   * @param {(store: object) => Promise<string[]>} work speichert und liefert die ids von allem, was sich geändert hat
+   */
+  const applyRemote = (work) => enqueue(async () => {
+    const changed = await work(store);
+    if (changed.length === 0) return;
+    const touched = [...(undoable?.put ?? []).map((entry) => entry.id), ...(undoable?.remove ?? [])];
+    if (touched.some((id) => changed.includes(id))) undoable = null;
     await publish();
   });
 
@@ -78,5 +103,5 @@ export async function createPlanner({ store, onChange, onError, channel = null }
 
   channel?.addEventListener('message', () => reload().catch(onError));
   await reload();
-  return { commit, update, updateAll, undo, saveSettings, reload };
+  return { commit, update, updateAll, undo, saveSettings, tidyUp, applyRemote, reload };
 }

@@ -15,15 +15,17 @@ Veröffentlichung später über GitHub Pages im Account `jujuju999`
 
 - **Nur HTML, CSS und JavaScript.** Kein Build-Schritt, kein npm, kein Bundler, kein Framework.
   ES-Module (`<script type="module">`, `import`/`export`) sind erlaubt.
-- **Kein Login, keine Accounts, keine E-Mail, kein Server, kein Tracking.**
+- **Kein Login, keine Accounts, keine E-Mail, kein Tracking.**
   Die App macht keine Netzwerkanfragen an fremde Hosts (auch keine Google Fonts, keine CDNs).
-  **Einzige Ausnahme (von Julius freigegeben):** die Spracherkennung des Browsers
+  **Zwei Ausnahmen (von Julius freigegeben):** der verschlüsselte Abgleich mit seiner eigenen Datenbank bei Supabase
+  (siehe "Abgleich", nur wenn er ihn einschaltet) und die Spracherkennung des Browsers
   (`webkitSpeechRecognition`, de-DE) im Mikrofon-Button der Schnelleingabe. Der Browser schickt die
   Aufnahme dabei an seinen Sprachdienst (Chrome: Google, Safari: je nach Gerät Apple). Sie startet nur
-  nach einem Tipp aufs Mikrofon, nie von selbst. Die App selbst sendet weiterhin nichts.
-  Durchgesetzt wird die Regel von der Content-Security-Policy in `index.html`: Der Browser lädt und sendet nur
-  an die eigene Adresse. `'unsafe-inline'` steht dort nur bei Stilen (Seitenformat für den Druck), nie bei Skripten.
-- **Daten nur lokal:** IndexedDB, Fallback localStorage (wenn IndexedDB fehlt oder sich nicht öffnen lässt).
+  nach einem Tipp aufs Mikrofon, nie von selbst.
+  Durchgesetzt wird die Regel von der Content-Security-Policy in `index.html`: Der Browser lädt nur von der eigenen Adresse
+  und sendet nur dorthin und an die eigene Datenbank. `'unsafe-inline'` steht dort nur bei Stilen (Seitenformat für den Druck), nie bei Skripten.
+- **Daten liegen auf dem Gerät:** IndexedDB, Fallback localStorage (wenn IndexedDB fehlt oder sich nicht öffnen lässt).
+  Der Abgleich ist nur eine verschlüsselte Kopie. Ohne Verbindung geht alles weiter.
 - **Komplett offline-fähig:** Service Worker cacht alle App-Dateien inklusive Schriften.
 - **Touch-first:** Jedes Tap-Ziel mindestens 44 × 44 px (`--tap`).
 - **Hoch- und Querformat** auf iPhone und iPad, Safe Areas (`env(safe-area-inset-*)`) beachten.
@@ -126,6 +128,9 @@ abi-planer/
 ├── flags.js             Merker nur für dieses Gerät (localStorage)
 ├── path-scroll.js       Weg: Ring um die Station in der Bildschirmmitte, Knopf "Jetzt"
 ├── swipe.js             Waagrecht wischen blättert
+├── sync.js              Abgleich: hochladen, übernehmen, Zeitplan, verbinden und beenden
+├── sync-server.js       Abgleich: Adresse, öffentlicher Schlüssel und Anfragen an die Datenbank
+├── sync-ui.js           Abgleich: Bereich in den Einstellungen
 │
 ├── db.js                Datenmodell, Validierung, Speicher (IndexedDB + localStorage-Fallback)
 ├── dates.js             Datums- und Uhrzeit-Helfer, Ostersonntag (rein)
@@ -136,6 +141,8 @@ abi-planer/
 ├── parser-rules.js      Regeln für Datum, Feiertag, Uhrzeit, Dauer, Wiederholung, Fach und Art
 ├── cards.js             Entwurf der Vorschaukarten: Änderungen bleiben bei ihrem Textteil (rein)
 ├── backup.js            Sicherung bauen, lesen, per id zusammenführen, Erinnerung (rein)
+├── sync-crypto.js       Abgleich: Code, Schlüssel, Ver- und Entschlüsseln (rein)
+├── sync-rules.js        Abgleich: wer gewinnt, was doppelt ist, wann ein Hinweis nötig ist (rein)
 │
 ├── quick-entry.js       Eingabefeld oben: Live-Vorschau als bearbeitbare Karten
 ├── speech.js            Spracherkennung für den Mikrofon-Button (de-DE)
@@ -145,7 +152,7 @@ abi-planer/
 ├── study-plan.js        Fenster "Lernen planen" vor einer Prüfung
 ├── leftovers.js         Fenster "Offen geblieben"
 ├── search.js            Fenster "Suchen"
-├── settings.js          Einstellungs-Fenster (Abi-Datum, Stunden, Fächer, Daten, Tastatur)
+├── settings.js          Einstellungs-Fenster (Abi-Datum, Stunden, Fächer, Abgleich, Daten, Tastatur)
 ├── transfer.js          Daten exportieren (Teilen-Menü/AirDrop, sonst Download) und importieren
 ├── print.js             Drucken: Auswahlfenster Monat/Woche/Tag, Seitenformat, window.print(), Blatt für Cmd+P
 ├── pwa.js               Service Worker registrieren, Update-Hinweis, Anleitung "Teilen → Zum Home-Bildschirm"
@@ -156,12 +163,13 @@ abi-planer/
 │   ├── week.js          7 Spalten mit KW, Abhaken, "+" pro Tag, Seitenleiste Lernblöcke
 │   ├── day.js           Zeitleiste (Überschneidungen nebeneinander), ohne Uhrzeit, Schnell-Buttons, Belohnungsvorschlag
 │   ├── exams.js         Bereich "Prüfungen": Karten mit Fachfarbe, Live-Countdown und Lernfortschritt, Vergangene ein-/ausblenden
-│   ├── notices.js       Hinweise über der Ansicht: offen geblieben, Sicherung fällig
+│   ├── notices.js       Hinweise über der Ansicht: Abgleich klappt nicht, offen geblieben, Sicherung fällig
 │   └── print.js         Druckblätter Monat, Woche, Tag (je genau eine A4-Seite)
 │
 ├── tests.html           Browser-Test-Runner für alle reinen Funktionen und den Speicher
 ├── tests/               Je Modul eine Datei (*.test.js), parser-cases.js (Sätze der Schnelleingabe), harness.js
 ├── dev-server.py        Lokaler Testserver ohne Cache (127.0.0.1:8123)
+├── supabase/schema.sql  Tabellen und Funktionen für den Abgleich (einmal in Supabase ausgeführt)
 ├── manifest.json        PWA-Manifest (standalone, Icons 192/512, maskable)
 ├── sw.js                Service Worker: alle App-Dateien offline, VERSION bei jeder Änderung erhöhen
 └── icons/               icon.svg (Quelle), icon-192.png, icon-512.png, apple-touch-icon.png (180)
@@ -313,10 +321,30 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 - Erinnerung (`backupReminder`): ab 10 Einträgen, wenn nach einer Woche noch nie oder seit 4 Wochen nicht gesichert wurde.
   "Später" blendet sie für 7 Tage aus.
 
+## Abgleich (Mac, iPhone, iPad)
+
+- **Einschalten:** Einstellungen → Abgleich. Ein Gerät startet und zeigt einen Code (26 Zeichen), die anderen geben ihn ein.
+  Aus dem Code entstehen per HKDF die Kennung des Bereichs und der Schlüssel (AES-256-GCM). Die Datenbank sieht nur
+  Kennungen und Zeitpunkte. Der Code liegt nur auf den Geräten und kommt nie in die Sicherung, ins Repo oder in Meldungen.
+- **Datenbank:** Supabase-Projekt "fokus3", eigene Tabellen `planner_spaces` und `planner_items`. Niemand kommt direkt daran,
+  nur über die Funktionen `planner_create`, `planner_sync`, `planner_delete` (`supabase/schema.sql`). Die Adresse steht in
+  `sync-server.js` und in der CSP (ein Test vergleicht beide). Nie den geheimen Schlüssel verwenden.
+- **Ablauf:** Jede Änderung wird zuerst lokal gespeichert und in derselben Transaktion im Speicher `pending` vorgemerkt, auch
+  Löschungen. `sync.js` lädt nach 1,5 Sekunden hoch, holt alle 30 Sekunden Neues, dazu beim Öffnen, Verlassen und wenn die
+  Verbindung zurückkommt.
+- **Wer gewinnt:** je Eintrag der größere `updated`. `nextUpdated` macht ihn immer größer als den alten Stand, deshalb schaden
+  falsch gehende Uhren nicht. Die Einstellungen laufen als Eintrag mit der id `settings` mit.
+- **Erstes Verbinden:** Alles von beiden Geräten kommt zusammen, frühere Löschungen zählen nicht, gleiche Einträge werden
+  zusammengelegt (`duplicateIds`). Die Einstellungen kommen vom ersten Gerät.
+- Änderungen von anderen Geräten gehen über `planner.applyRemote` (nicht vorgemerkt, kein "Rückgängig").
+- Im Ersatzspeicher (localStorage) gibt es keinen Abgleich.
+- `DB_VERSION` nie senken: Eine ältere App könnte die Datenbank auf den Geräten nicht mehr öffnen.
+- Der Hinweis über der Ansicht kommt nur bei echten Problemen (`syncProblem`), nicht bei jeder kurzen Funkstille.
+
 ## Code-Konventionen
 
 - Kleine, reine Funktionen; Logik ohne DOM gehört in die reinen Module (`calendar.js`, `planning.js`, `parser.js`, `cards.js`,
-  `dates.js`, `backup.js`, `path.js`) oder nach `db.js`, damit sie testbar ist.
+  `dates.js`, `backup.js`, `path.js`, `sync-rules.js`, `sync-crypto.js`) oder nach `db.js`, damit sie testbar ist.
 - Keine Mutation von Daten: neue Objekte zurückgeben.
 - Funktionen < 50 Zeilen, Dateien < 800 Zeilen; wird eine Datei zu groß, nach Thema aufteilen.
 - Fehler nie verschlucken: im UI verständlich auf Deutsch melden (eigener Dialog/Hinweis). Unerwartete Fehler zeigt `reportError` als Meldung.
