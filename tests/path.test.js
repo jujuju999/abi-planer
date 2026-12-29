@@ -64,6 +64,11 @@ test('bannerSubjects: Prüfung vor Lernzeit, nicht zweimal dieselbe Farbe, sonst
     day(sample({ kind: 'termin', subject: 'sonstiges' })),
   ]), ['englisch', 'deutsch', 'deutsch', 'sonstiges']);
 });
+test('stationLine: 42 % der Höhe, bei wenig Höhe immer mit Abstand unter Kopf und Banner', () => {
+  assertEqual(path.stationLine(852, 128), 852 * 0.42, 'iPhone hochkant');
+  assertEqual(path.stationLine(900, 133), 900 * 0.42, 'Mac');
+  assertEqual(path.stationLine(390, 133), 133 + 64, 'iPhone quer: 42 % lägen halb unter dem Banner');
+});
 test('curvePath: geht durch jeden Punkt, ein einzelner ergibt nichts', () => {
   assertEqual(path.curvePath([{ x: 1, y: 1 }]), '');
   const d = path.curvePath([{ x: 0, y: 0 }, { x: 50, y: 100 }, { x: 0, y: 200 }]);

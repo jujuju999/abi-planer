@@ -259,7 +259,7 @@ async function loadData() {
 
 history.scrollRestoration = 'manual'; // nach dem Neuladen steht der Weg bei der aktuellen Station, nicht an der alten Stelle
 initDialogHost();
-quickEntry = initQuickEntry({ root: $('#quick'), getSettings: () => state.settings, saveEntries: (entries) => actions.add(entries) });
+quickEntry = initQuickEntry({ root: $('#quick'), getSettings: () => state.settings, saveEntries: (...args) => actions.add(...args) });
 bindEvents();
 updatePathScroll = initPathScroll();
 initPrinting(() => (state.settings ? { kind: printKind(), context: contextFor(printKind(), new Date()) } : null));

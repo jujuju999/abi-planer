@@ -190,7 +190,8 @@ abi-planer/
 - **Bedienung:** Tipp auf den Kreis hakt ab, Tipp auf den Text öffnet den Eintrag.
 - **Banner je Tag** in der Farbe des Fachs mit der meisten Lernzeit (Prüfung geht vor, nie zweimal hintereinander dieselbe),
   bleibt beim Scrollen unter dem Kopf stehen. Der Pokal am Tagesende wird golden, wenn alles abgehakt ist.
-- **Beim Öffnen** und beim Tipp auf "Weg" steht die aktuelle Station auf 42 % der Bildschirmhöhe (`STATION_LINE`).
+- **Beim Öffnen** und beim Tipp auf "Weg" steht die aktuelle Station auf 42 % der Bildschirmhöhe, bei wenig Höhe
+  (iPhone quer) etwas tiefer, damit Kopf und Banner sie nicht verdecken (`stationLine` in `path.js`).
   Ist sie nicht zu sehen, erscheint unten links der Knopf "Jetzt".
 - **Neuzeichnen:** Gehüpft wird nur direkt nach dem Abhaken (`justToggled`), das Pulsieren läuft über `--phase` weiter,
   die Scrollposition bleibt. Alle Bewegungen stehen in `@media (prefers-reduced-motion: no-preference)`.
@@ -252,6 +253,8 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
   Ohne Datum gilt das zuletzt genannte Datum, sonst heute.
 - **Titel:** erkannte Ausdrücke und Füllwörter (ich, muss, noch, bitte …) raus, erster Buchstabe groß.
 - **Karten:** Was man auf einer Karte ändert, bleibt bei ihrem Textteil, auch wenn man weitertippt (`cards.js`).
+- **Eintragen:** erst speichern, dann die Vorschau leeren, dann die Stelle zeigen (`onSaved` in `actions.js`). Die Vorschau ist
+  hoch; verschwindet sie erst nach dem Scrollen, steht der neue Eintrag außerhalb des Bildes.
 - **Regex:** Wortgrenzen nie mit `\b` (kennt keine Umlaute), sondern mit `wordRe()` (Lookarounds). Buchstaben dort als Bereich
   `WORD_CHAR`, nicht `\p{L}`: Sonst dauert die erste Vorschau doppelt so lange.
 - Jede neue Regel bekommt zuerst einen Testfall in `CASES` in `tests/parser-cases.js`.

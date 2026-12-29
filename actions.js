@@ -52,9 +52,13 @@ function present(app, entries, text) {
   highlight(view === 'day' || view === 'path' ? { ids: entries.map((entry) => entry.id) } : { dates });
 }
 
-/** Neue Einträge in einem Schritt speichern. @param {object[]} entries */
-async function add(app, entries) {
+/**
+ * Neue Einträge in einem Schritt speichern.
+ * @param {object[]} entries @param {() => void} [onSaved] läuft, bevor die Stelle gezeigt wird (Schnelleingabe: Vorschau leeren)
+ */
+async function add(app, entries, onSaved) {
   await app.planner.commit({ put: entries });
+  onSaved?.();
   present(app, entries, savedSummary(entries));
 }
 

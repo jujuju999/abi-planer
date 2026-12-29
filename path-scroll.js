@@ -1,14 +1,13 @@
 // Scrollen im Weg: heller Ring um die Station in der Bildschirmmitte und der Knopf "Jetzt" zurück zur aktuellen Station.
 
-import { STATION_LINE, scrollToCurrentStation } from './feedback.js';
+import { currentStationLine, scrollToCurrentStation } from './feedback.js';
 import { $ } from './ui.js';
 
 const HALF_COIN = 35;
 
 const topOf = (node) => node.getBoundingClientRect().top;
 
-function markNearest(stations, tops) {
-  const line = window.innerHeight * STATION_LINE;
+function markNearest(stations, tops, line) {
   const distances = tops.map((top) => Math.abs(top - line));
   const nearest = distances.indexOf(Math.min(...distances));
   stations.forEach((node, i) => node.classList.toggle('is-focus', i === nearest));
@@ -32,9 +31,10 @@ export function initPathScroll() {
   const update = () => {
     const stations = [...document.querySelectorAll('#view .station')];
     const tops = stations.map(topOf); // erst alles messen, dann ändern
+    const line = currentStationLine();
     const current = stations.findIndex((node) => node.classList.contains('is-now'));
     updateJump(jump, stations[current], tops[current]);
-    markNearest(stations, tops);
+    markNearest(stations, tops, line);
   };
   let isWaiting = false;
   window.addEventListener('scroll', () => {
@@ -43,6 +43,7 @@ export function initPathScroll() {
     requestAnimationFrame(() => { isWaiting = false; update(); });
   }, { passive: true });
   window.addEventListener('resize', update);
+  new ResizeObserver(update).observe($('#quick')); // die Vorschau schiebt den Weg, ohne dass jemand scrollt
   jump.addEventListener('click', () => scrollToCurrentStation());
   return update;
 }

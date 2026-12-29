@@ -191,7 +191,7 @@ function bindKeys(root, textarea, { onSave, onClear }) {
 }
 
 /**
- * @param {{ root: HTMLElement, getSettings: () => object|null, saveEntries: (entries: object[]) => Promise<void> }} options
+ * @param {{ root: HTMLElement, getSettings: () => object|null, saveEntries: (entries: object[], onSaved: () => void) => Promise<void> }} options
  */
 export function initQuickEntry({ root, getSettings, saveEntries }) {
   const parts = buildParts();
@@ -210,11 +210,15 @@ export function initQuickEntry({ root, getSettings, saveEntries }) {
     if (!preview.isCurrent(textarea.value)) field.parse(); // gerade erst getippt; sonst gilt, was die Karten zeigen
     if (preview.isEmpty()) return;
     submit.disabled = true;
+    let isSaved = false;
     try {
-      await saveEntries(preview.toEntries());
-      clear();
-      textarea.blur();
+      await saveEntries(preview.toEntries(), () => { // erst leeren, dann zeigen: Ohne die Vorschau rückt alles darunter nach oben
+        isSaved = true;
+        clear();
+        textarea.blur();
+      });
     } catch (error) {
+      if (isSaved) throw error; // der Eintrag ist da; was beim Zeigen schiefging, meldet die App
       showFormError(errorBox, `Nicht gespeichert: ${error.message}`);
     } finally {
       submit.disabled = false;

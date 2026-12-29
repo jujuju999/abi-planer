@@ -13,10 +13,14 @@
 /* Leuchtende Stationen würden sonst durch die Leisten schimmern. */
 [data-view="path"] .toolbar, [data-view="path"] .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 [data-view="path"] .pager, [data-view="path"] .btn-today, [data-view="path"] .install-hint { display: none; }
+/* Direkt darunter kommt das erste Tagesbanner; ohne Abstand läge es auf dem Knopf "Sichern". */
+[data-view="path"] .notices { margin-bottom: var(--space-3); }
 
 /* Die Prüfungen stehen hier am Ende des Wegs; nur neben ihm (ab 1240 px) ist Platz für ihre Liste. */
 @media (max-width: 1239px) {
   [data-view="path"] .side { display: none; }
+  /* iPhone quer: Ohne die Prüfungen daneben reicht das Eingabefeld über beide Spalten. */
+  [data-view="path"] .quick { grid-column: 1 / -1; padding-right: var(--page-pad); }
 }
 
 /* iPhone hochkant: eine feste Zeile mit Countdown, Suche und Einstellungen. */
@@ -158,20 +162,26 @@
   overflow-wrap: anywhere;
   -webkit-hyphens: auto;
   hyphens: auto;
+  /* Kein kurzer Rest in der neuen Zeile ("Pau-se"). Safari kennt nur seinen eigenen Namen dafür. */
+  -webkit-hyphenate-limit-after: 4;
+  hyphenate-limit-chars: auto auto 4;
 }
+/* Chrome setzt die Auslassungspunkte rechtsbündiger Titel hinter das Zeilenende; ohne diesen Rand wären sie abgeschnitten. */
+.has-text-left .station-title { margin-right: -14px; padding-right: 14px; }
 .station-meta { color: var(--ink-faint); font-size: 0.78rem; font-weight: 700; }
 .is-small .station-time { font-size: 0.95rem; }
 .is-small .station-title { color: var(--ink-soft); font-size: 0.85rem; }
 .is-done .station-time, .is-done .station-title { color: var(--ink-soft); }
+/* Auf schmalen iPhones reicht der Platz nahe der Mitte nicht für eine Zeile, dann werden es zwei gleich lange. */
 .now-label {
   margin-bottom: var(--space-1);
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--ink);
   color: var(--bg);
   font-size: 0.75rem;
   font-weight: 900;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 
 /* ---------- Pokal und Ring am Ende ---------- */
@@ -193,7 +203,8 @@
     conic-gradient(var(--glow) calc(var(--filled) * 1turn), var(--line) 0);
 }
 .ring strong { font-size: 2.3rem; font-weight: 900; line-height: 1; }
-.ring small { max-width: 130px; margin-top: 6px; color: var(--ink-soft); font-weight: 700; }
+/* "0 von 3 Lernblöcken" ist in SF Rounded 132 px breit und soll in einer Zeile stehen. */
+.ring small { max-width: 136px; margin-top: 6px; color: var(--ink-soft); font-weight: 700; }
 .path-end-title { font-size: 1.1rem; font-weight: 900; }
 
 /* ---------- Knopf "Jetzt" ---------- */
@@ -222,11 +233,15 @@
 
 /* ---------- Bewegung ---------- */
 
-.station.is-flashing { animation: none; }
-.station.is-flashing .coin { animation: flash-coin 0.8s ease-out 2; }
+/* Die Station selbst hat keine Höhe: Es blinkt ihr Kreis. Ohne Bewegung ist er so lange weiß, denn einen Ring hat die aktuelle schon. */
+.station.is-flashing { animation: none; outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  .stations .station.is-flashing .coin { background: var(--ink); color: var(--bg); }
+}
 @keyframes flash-coin { 0%, 40% { background: var(--ink); color: var(--bg); } }
 
 @media (prefers-reduced-motion: no-preference) {
+  .station.is-flashing .coin { animation: flash-coin 0.8s ease-out 2; }
   .is-now .coin { animation: pulse 2400ms ease-in-out var(--phase, 0s) infinite; }
   .station.is-fresh .coin { animation: hop 320ms ease-out; }
   .day-ring.is-fresh { animation: fill-ring 500ms ease-out; }

@@ -13,6 +13,9 @@ const DAY_GAP = 28;
 const SWAY = 27;
 const SWAY_STEP = 0.6;
 const MIN_MINUTES = 15;
+/** Auf dieser Höhe im Bild (Anteil von oben) steht die aktuelle Station, aber immer so weit (px) unter dem Banner. */
+const STATION_LINE = 0.42;
+const BANNER_CLEARANCE = 64;
 
 const BREAK = /pause|essen|frühstück|snack|aufstehen|duschen/iu;
 const ICONS = Object.freeze([
@@ -48,6 +51,9 @@ export function minutesLeft(entry, { today, nowMinutes }) {
   if (entry.date !== today || !isTime(entry.time) || startOf(entry) > nowMinutes) return null;
   return Math.max(0, startOf(entry) + entry.dur - nowMinutes);
 }
+
+/** Höhe der aktuellen Station im Bild in px. @param {number} covered so weit reichen Kopf und Tagesbanner von oben */
+export const stationLine = (height, covered) => Math.max(height * STATION_LINE, covered + BANNER_CLEARANCE);
 
 const isBreak = (entry) => entry.kind === 'termin' && BREAK.test(entry.title);
 
