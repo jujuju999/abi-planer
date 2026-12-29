@@ -1,32 +1,39 @@
-/* Abi-Planer – ruhig wie ein guter Papierplaner.
+/* Abi-Planer – immer dunkel, kräftige Fachfarben, runde fette Schrift.
    Alle Farben, Abstände und Größen kommen aus den Variablen in :root.
    Rot (--accent) nur für "wichtig" und Prüfungen in weniger als 7 Tagen. */
 
-/* Schriften: Source Serif 4 und Inter kommen lokal nach fonts/ (woff2) und werden dann
-   hier per @font-face eingebunden. Bis dahin greifen die Ersatzschriften. */
-
 :root {
-  --font-head: "Source Serif 4", "Iowan Old Style", "Palatino", Georgia, serif;
-  --font-text: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-head: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-text: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  --bg: #ffffff;
-  --surface: #f7f6f3;
-  --ink: #1c1d20;
-  --ink-soft: #5c5f66;
-  --ink-faint: #6f7177;
-  --line: #e7e5e0;
-  --line-strong: #cfccc5;
-  --accent: #c8322b;
-  --accent-soft: #fbeceb;
-  --reward: #9a7b2c;
-  --reward-soft: #faf5e8;
-  --tint-strength: 13%;
-  --subject-share: 100%;
+  --bg: #0f1220;
+  --surface: #1a1e30;
+  --ink: #f4f3fb;
+  --ink-soft: #a9aec6;
+  --ink-faint: #8389a3;
+  --line: #262b40;
+  --line-strong: #3a4059;
+  --accent: #ff6b62;
+  --accent-soft: #3a1f28;
+  --reward: #f5c451;
+  --reward-deep: #c2902a;
+  --reward-soft: #2c2717;
+  --tint-strength: 26%;
+  --subject-share: 70%;
   --on-subject: #ffffff;
 
+  /* Weg: Straße, Farbe für "Sonstiges", dunkle Schrift auf leuchtenden Flächen */
+  --road: #090b15;
+  --road-edge: #1b2033;
+  --neutral: #8a93b5;
+  --neutral-deep: #5d6585;
+  --on-glow: #0b0e18;
+  --button-edge: #b9b6cf;
+
   --tap: 44px;
-  --radius: 10px;
-  --radius-lg: 14px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --rim: 3px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -52,33 +59,26 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  color-scheme: light dark;
+  color-scheme: dark;
 }
 
 @media (min-width: 768px) {
   :root { --page-pad: var(--space-6); }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #16171a;
-    --surface: #1e1f23;
-    --ink: #ecebe7;
-    --ink-soft: #a3a39d;
-    --ink-faint: #85868b;
-    --line: #2c2d32;
-    --line-strong: #3d3e44;
-    --accent: #ef5a52;
-    --accent-soft: #3a1f1e;
-    --reward: #d9b65e;
-    --reward-soft: #2b2617;
-    --tint-strength: 24%;
-    --subject-share: 80%;
+/* Fachfarbe für Linien, Ringe und Punkte: etwas heller, damit sie sich vom Grund abhebt.
+   --glow ist dieselbe Farbe, leuchtend für Flächen im Weg, --glow-deep ihre feste Unterkante. */
+[style*="--subject"] {
+  --subject-line: color-mix(in srgb, var(--subject) var(--subject-share), var(--ink));
+  --glow: color-mix(in srgb, var(--subject) 60%, #ffffff);
+  --glow-deep: color-mix(in srgb, var(--subject) 88%, #ffffff);
+}
+@supports (color: oklch(from red l c h)) {
+  [style*="--subject"] {
+    --glow: oklch(from var(--subject) 0.74 calc(c * 1.75) h);
+    --glow-deep: oklch(from var(--subject) 0.56 calc(c * 1.6) h);
   }
 }
-
-/* Fachfarbe für Linien, Ringe und Punkte: im Dunkeln etwas heller, damit sie sich vom Grund abhebt. */
-[style*="--subject"] { --subject-line: color-mix(in srgb, var(--subject) var(--subject-share), var(--ink)); }
 
 /* ---------- Grundlagen ---------- */
 
@@ -99,7 +99,7 @@ body {
 
 h1, h2, h3 {
   font-family: var(--font-head);
-  font-weight: 600;
+  font-weight: 800;
   line-height: 1.2;
   margin: 0;
 }
@@ -252,16 +252,19 @@ button, .check { touch-action: manipulation; }
   padding: 0 var(--space-4);
   border-radius: var(--radius);
   border: 1px solid var(--line-strong);
-  font-weight: 500;
+  font-weight: 700;
   font-size: var(--text-sm);
-  background: var(--bg);
+  background: var(--surface);
+  box-shadow: 0 var(--rim) 0 var(--line);
 }
-@media (hover: hover) { .btn:hover { background: var(--surface); } }
-.btn:active { background: var(--surface); transform: translateY(1px); }
+@media (hover: hover) { .btn:hover { background: var(--line); } }
+/* Knöpfe haben eine feste Unterkante und sinken beim Drücken darauf. */
+.btn:active { background: var(--line); transform: translateY(calc(var(--rim) - 1px)); box-shadow: 0 1px 0 var(--line); }
 .btn-primary, .btn-primary:active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn-primary:active { opacity: 0.88; }
+.btn-primary { box-shadow: 0 var(--rim) 0 var(--button-edge); }
+.btn-primary:active { opacity: 0.88; box-shadow: 0 1px 0 var(--button-edge); }
 @media (hover: hover) { .btn-primary:hover { background: var(--ink); opacity: 0.88; } }
-.btn-quiet { border-color: transparent; color: var(--ink-soft); margin-right: auto; }
+.btn-quiet { border-color: transparent; background: none; box-shadow: none; color: var(--ink-soft); margin-right: auto; }
 .btn-today[aria-pressed="true"] { color: var(--ink-soft); }
 
 @media (min-width: 720px) {
@@ -675,8 +678,9 @@ button, .check { touch-action: manipulation; }
   color: var(--bg);
   display: grid;
   place-items: center;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+  box-shadow: 0 5px 0 var(--button-edge);
 }
+.fab:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--button-edge); }
 .fab .icon { width: 26px; height: 26px; }
 
 /* ---------- Querformat / große Bildschirme ---------- */

@@ -6,9 +6,10 @@ import { rangeFor, stepCursor } from './calendar.js';
 import { toISODate } from './dates.js';
 import { openStore } from './db.js';
 import { initDialogHost, showMessage } from './dialog.js';
-import { centerToday, highlight, scrollToTimelineFocus, scrollToViewStart, showToast } from './feedback.js';
+import { centerToday, highlight, scrollToCurrentStation, scrollToTimelineFocus, scrollToViewStart, showToast } from './feedback.js';
 import { readFlag, writeFlag } from './flags.js';
 import { announcePeriod, renderCountdown, renderDate, renderTabbar, renderToolbar } from './header.js';
+import { initPathScroll } from './path-scroll.js';
 import { createPlanner } from './planner.js';
 import { initPrinting, openPrintDialog, refreshPrintSheet } from './print.js';
 import { initInstallHint, registerServiceWorker } from './pwa.js';
@@ -22,9 +23,10 @@ import { renderDay } from './views/day.js';
 import { renderExams } from './views/exams.js';
 import { renderMonth } from './views/month.js';
 import { renderNotices } from './views/notices.js';
+import { renderPath } from './views/path.js';
 import { renderWeek, weekSidebar } from './views/week.js';
 
-const RENDERERS = Object.freeze({ month: renderMonth, week: renderWeek, day: renderDay });
+const RENDERERS = Object.freeze({ path: renderPath, day: renderDay, week: renderWeek, month: renderMonth });
 const MINUTE_MS = 60 * 1000;
 const CHANNEL_NAME = 'abi-planer';
 const BACKUP_FLAG = 'lastBackup';
@@ -37,7 +39,7 @@ const startTime = new Date();
 let state = Object.freeze({
   settings: null,
   entries: [],
-  view: 'week',
+  view: 'path',
   cursor: toISODate(startTime),
   today: toISODate(startTime),
   now: startTime.getTime(),
@@ -47,6 +49,7 @@ let state = Object.freeze({
 let planner = null;
 let actions = null;
 let quickEntry = null;
+let updatePathScroll = null;
 
 // ---------- Zustand ----------
 
@@ -55,8 +58,9 @@ function setState(changes) {
   render();
 }
 
-/** Ansicht oder Zeitraum wechseln und am Anfang der neuen Ansicht stehen. */
-function navigate(changes) {
+/** Ansicht oder Zeitraum wechseln und am Anfang der neuen Ansicht stehen. Der Weg beginnt immer heute. */
+function navigate(wanted) {
+  const changes = (wanted.view ?? state.view) === 'path' ? { ...wanted, cursor: state.today } : wanted;
   const moved = Object.keys(changes).some((key) => changes[key] !== state[key]);
   setState({ showPastDays: false, ...changes });
   if (!moved) return;
@@ -64,13 +68,21 @@ function navigate(changes) {
   scrollToViewStart();
   if (state.view === 'day') scrollToTimelineFocus();
   if (state.view === 'week') centerToday();
+  if (state.view === 'path') scrollToCurrentStation('instant');
+}
+
+/** Ansicht wählen; noch ein Tipp auf "Weg" führt zurück zur aktuellen Station. */
+function showView(view) {
+  if (view === 'path' && state.view === 'path') scrollToCurrentStation();
+  else navigate({ view });
 }
 
 const step = (direction) => navigate({ cursor: stepCursor(state.view, state.cursor, direction, state.today) });
 
 function goToday() {
   navigate({ cursor: state.today });
-  highlight({ dates: [state.today] });
+  if (state.view === 'path') scrollToCurrentStation();
+  else highlight({ dates: [state.today] });
 }
 
 /** Neue Daten aus dem Speicher: eigene Änderungen und die aus anderen Fenstern. */
@@ -103,9 +115,10 @@ function contextFor(view, now = new Date(state.now)) {
 // ---------- Zeichnen ----------
 
 function render() {
+  document.documentElement.dataset.view = state.view; // der Weg hat einen eigenen Kopf (path.css)
   renderDate(state);
-  renderToolbar(state, { onView: (view) => navigate({ view }), onStep: step, onToday: goToday });
-  renderTabbar(state, { onView: (view) => navigate({ view }) });
+  renderToolbar(state, { onView: showView, onStep: step, onToday: goToday });
+  renderTabbar(state, { onView: showView });
   if (!actions || !state.settings) return;
   const context = contextFor(state.view);
   renderCountdown(context, { onSetAbiDate: () => showSettings({ focus: 'abiDate' }) });
@@ -113,6 +126,7 @@ function render() {
   replaceContent($('#side-extra'), ...(state.view === 'week' ? [weekSidebar(context.entries, state.settings)] : []));
   replaceContent($('#notices'), ...renderNotices({ ...context, backupText: backupText(), onExport: exportEntries, onSnoozeBackup: snoozeBackup }));
   replaceContent($('#view'), RENDERERS[state.view](context));
+  updatePathScroll();
   refreshPrintSheet();
 }
 
@@ -146,9 +160,12 @@ function showSettings({ focus = null } = {}) {
   });
 }
 
+/** Den Weg gibt es nicht auf Papier, dafür steht dort der Tag. */
+const printKind = () => (state.view === 'path' ? 'day' : state.view);
+
 function showPrint() {
   if (!state.settings) return;
-  openPrintDialog({ cursor: state.cursor, current: state.view, contextFor: (view) => contextFor(view, new Date()) });
+  openPrintDialog({ cursor: state.cursor, current: printKind(), contextFor: (view) => contextFor(view, new Date()) });
 }
 
 function showSearch() {
@@ -162,7 +179,9 @@ function showSearch() {
 function refreshClock() {
   const now = new Date();
   const today = toISODate(now);
+  const isNewDay = today !== state.today;
   setState({ now: now.getTime(), today, cursor: state.cursor === state.today ? today : state.cursor });
+  if (isNewDay && state.view === 'path') scrollToCurrentStation('instant'); // der alte Tag ist weg, alles rückt nach oben
 }
 
 /** Zum Wechsel der Minute neu zeichnen, solange die App zu sehen ist. */
@@ -230,7 +249,7 @@ async function loadData() {
     planner = await createPlanner({ store, channel, onChange: receiveData, onError: reportError });
     actions = createActions({ planner, getState: () => state, setState, navigate });
     render();
-    centerToday();
+    scrollToCurrentStation('instant');
     navigator.storage?.persist?.().catch(() => undefined); // Bitte, die Daten nie von selbst zu löschen; ein Nein ändert nichts
     if (store.fallbackReason) showMessage('Speicher eingeschränkt', `${FALLBACK_NOTE} (${store.fallbackReason})`);
   } catch (error) {
@@ -238,10 +257,12 @@ async function loadData() {
   }
 }
 
+history.scrollRestoration = 'manual'; // nach dem Neuladen steht der Weg bei der aktuellen Station, nicht an der alten Stelle
 initDialogHost();
 quickEntry = initQuickEntry({ root: $('#quick'), getSettings: () => state.settings, saveEntries: (entries) => actions.add(entries) });
 bindEvents();
-initPrinting(() => (state.settings ? { kind: state.view, context: contextFor(state.view, new Date()) } : null));
+updatePathScroll = initPathScroll();
+initPrinting(() => (state.settings ? { kind: printKind(), context: contextFor(printKind(), new Date()) } : null));
 initInstallHint($('#install-hint'));
 registerServiceWorker({ onUpdate: offerUpdate, onError: showToast });
 render();

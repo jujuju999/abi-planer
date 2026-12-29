@@ -1,4 +1,4 @@
-// Kopf mit Abi-Countdown, Werkzeugleiste (Monat/Woche/Tag, vor/zurück, Heute) und Tab-Leiste auf dem iPhone.
+// Kopf mit Abi-Countdown, Werkzeugleiste (Weg/Tag/Woche/Monat, vor/zurück, Heute) und Tab-Leiste auf dem iPhone.
 
 import { VIEWS, abiStatus, isoWeek, rangeFor } from './calendar.js';
 import { formatDateLong } from './dates.js';
@@ -6,11 +6,12 @@ import {
   $, el, formatDayLong, formatDayMedium, formatDayShort, formatMonthYear, formatWeekRange, formatWeekShort, icon, longShort, replaceContent,
 } from './ui.js';
 
-const VIEW_LABELS = Object.freeze({ month: 'Monat', week: 'Woche', day: 'Tag' });
+const VIEW_LABELS = Object.freeze({ path: 'Weg', day: 'Tag', week: 'Woche', month: 'Monat' });
 const STEP_LABELS = Object.freeze({
   month: ['Vorheriger Monat', 'Nächster Monat'],
   week: ['Vorherige Woche', 'Nächste Woche'],
   day: ['Vorheriger Tag', 'Nächster Tag'],
+  path: ['', ''], // im Weg sind die Pfeile ausgeblendet (path.css)
 });
 
 /** Text im Kopf (mit Zusatz, der auf dem iPhone kürzer ist): Countdown zum Abi, danach von Prüfung zu Prüfung. Ohne Abi-Datum null. */
@@ -35,6 +36,7 @@ export function renderCountdown(context, { onSetAbiDate }) {
 }
 
 function periodLabel(view, cursor) {
+  if (view === 'path') return `Weg ab ${formatDateLong(cursor)}`;
   if (view === 'day') return formatDateLong(cursor);
   if (view === 'month') return formatMonthYear(cursor);
   const { from, to } = rangeFor('week', cursor);
@@ -43,7 +45,7 @@ function periodLabel(view, cursor) {
 
 /** Auf dem iPhone kürzer: der Tag mit kurzem Wochentag und ohne Jahr, die Woche mit Kalenderwoche statt Überschrift in der Ansicht. */
 function shortPeriodLabel(view, cursor) {
-  if (view === 'day') return formatDayMedium(cursor);
+  if (view === 'day' || view === 'path') return formatDayMedium(cursor);
   if (view === 'month') return formatMonthYear(cursor);
   const { from, to } = rangeFor('week', cursor);
   return `KW ${isoWeek(cursor)} · ${formatWeekShort(from, to)}`;

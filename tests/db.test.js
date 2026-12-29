@@ -54,7 +54,7 @@ test('validateSettings: Standard ist gültig, Fehler werden auf Deutsch gemeldet
 });
 test('updateSettings gibt eine geprüfte Kopie zurück und wirft bei Fehlern', () => {
   const changed = db.updateSettings(db.DEFAULT_SETTINGS, { abiDate: '2027-04-12', dayStart: 8 });
-  assertEqual([changed.abiDate, changed.dayStart, changed.dayEnd, db.DEFAULT_SETTINGS.abiDate], ['2027-04-12', 8, 22, '2027-03-01']);
+  assertEqual([changed.abiDate, changed.dayStart, changed.dayEnd, db.DEFAULT_SETTINGS.abiDate], ['2027-04-12', 8, 22, '2027-01-13']);
   let message = '';
   try { db.updateSettings(db.DEFAULT_SETTINGS, { abiDate: '2027-13-01' }); } catch (error) { message = error.message; }
   assertEqual(message, 'Abi-Datum ist ungültig.');
@@ -73,7 +73,7 @@ test('LocalStore speichert, filtert nach Zeitraum und sortiert nach Datum/Uhrzei
 test('LocalStore liefert Standardeinstellungen, wenn nichts gespeichert ist', async () => {
   const store = db.createLocalStore(fakeStorage());
   const settings = await store.getSettings();
-  assertEqual([settings.abiDate, settings.dayStart, settings.dayEnd], ['2027-03-01', 7, 22]);
+  assertEqual([settings.abiDate, settings.dayStart, settings.dayEnd], ['2027-01-13', 7, 22]);
 });
 
 // ---------- db.js: IndexedDB (echte Datenbank, eigener Test-Name) ----------

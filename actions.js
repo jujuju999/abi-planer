@@ -41,15 +41,15 @@ const undo = (app) => attempt(app, 'Nicht zurückgenommen', async () => {
 
 const notify = (app, text) => showToast(text, { label: 'Rückgängig', run: () => undo(app) });
 
-/** Zum ersten Tag springen, falls keiner der Einträge zu sehen ist, dann melden und aufblinken lassen. */
+/** Zum ersten Tag springen, falls keiner der Einträge zu sehen ist (der Weg bleibt bei heute), dann melden und aufblinken lassen. */
 function present(app, entries, text) {
   const { view, cursor, today } = app.getState();
   const dates = [...new Set(entries.map((entry) => entry.date))].sort();
   const { from, to } = rangeFor(view, cursor);
-  if (!dates.some((date) => date >= from && date <= to)) app.navigate({ cursor: dates[0] });
+  if (view !== 'path' && !dates.some((date) => date >= from && date <= to)) app.navigate({ cursor: dates[0] });
   if (dates[0] < today) app.setState({ showPastDays: true });
   notify(app, text);
-  highlight(view === 'day' ? { ids: entries.map((entry) => entry.id) } : { dates });
+  highlight(view === 'day' || view === 'path' ? { ids: entries.map((entry) => entry.id) } : { dates });
 }
 
 /** Neue Einträge in einem Schritt speichern. @param {object[]} entries */

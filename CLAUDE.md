@@ -5,7 +5,8 @@ Wenn eine Anfrage einer Vorgabe hier widerspricht: nachfragen, nicht stillschwei
 
 ## Ziel
 
-PWA "Abi-Planer" für genau eine Person (Julius), um die Wochen bis zum Abitur (März 2027) zu planen.
+PWA "Abi-Planer" für genau eine Person (Julius), um die Wochen bis zum Abitur
+(Deutsch 13.01.2027, Englisch 15.01.2027, Erdkunde 01.02.2027) zu planen.
 Läuft als eigenständige App vom Home-Bildschirm auf iPhone und iPad und im Browser am Mac.
 Veröffentlichung später über GitHub Pages im Account `jujuju999`
 (Ziel-URL: `https://jujuju999.github.io/abi-planer/`).
@@ -26,7 +27,7 @@ Veröffentlichung später über GitHub Pages im Account `jujuju999`
 - **Komplett offline-fähig:** Service Worker cacht alle App-Dateien inklusive Schriften.
 - **Touch-first:** Jedes Tap-Ziel mindestens 44 × 44 px (`--tap`).
 - **Hoch- und Querformat** auf iPhone und iPad, Safe Areas (`env(safe-area-inset-*)`) beachten.
-- **Dark Mode** über `prefers-color-scheme`.
+- **Immer dunkel**, egal was am Gerät eingestellt ist. Der Druck bleibt schwarz auf weiß.
 - **Niemals `alert`, `confirm` oder `prompt`.** Alle Dialoge sind eigene Fenster in der Seite
   (`<dialog>`-Element mit eigenem Styling).
 - **Pfade immer relativ** (`./app.js`, nicht `/app.js`), damit es unter `/abi-planer/` auf GitHub Pages läuft.
@@ -76,7 +77,7 @@ Fachfarben sind bewusst gedeckt und **nie rot** – Rot ist für Wichtiges reser
 ### Einstellungen (`settings`)
 
 - `abiDate` – Datum der ersten Abiprüfung, `YYYY-MM-DD` oder `""` (noch offen → Button "Abi-Datum eintragen");
-  Standard `2027-03-01`, bitte anpassen. Der Countdown rechnet mit Beginn 08:00.
+  Standard `2027-01-13`. Der Countdown rechnet bis zum Beginn der Prüfung, die an diesem Tag eingetragen ist, sonst bis 08:00.
 - `dayStart` – erste Stunde der Tagesansicht (Standard `7`)
 - `dayEnd` – letzte Stunde der Tagesansicht (Standard `22`)
 - `subjects` – Liste der Fächer `{ id, name, color }`
@@ -87,18 +88,18 @@ Merker, die nur ein Gerät betreffen, liegen über `flags.js` in localStorage: `
 
 ## Design
 
-- Wie ein guter Papierplaner: klar, ruhig, viel Weißraum, feine Linien statt Kästen und Schatten.
-- Hell: weißer Grund, dunkle Schrift. Dunkel: tiefes Grau, helle Schrift, gleiche Ruhe.
+- Kräftig und übersichtlich wie eine Lern-App: dunkelblauer Grund, leuchtende Fachfarben, Flächen und Knöpfe mit fester
+  Unterkante (sie sinken beim Drücken darauf), runde fette Schrift. Vorbild ist die Ansicht "Weg".
+- Kein heller Modus.
 - **Rot (`--accent`) nur für zwei Dinge:** Einträge mit `prio: true` und Prüfungen
   (`kind: klausur`) in weniger als 7 Tagen. Sonst nirgends, auch nicht für Buttons.
-- Überschriften: **Source Serif 4**. Fließtext und Bedienelemente: **Inter**.
-  Beide Schriften liegen lokal als `woff2` in `fonts/` (keine externen Quellen).
-  Bis sie da sind, greifen die System-Ersatzschriften aus `styles.css`.
+- Schrift: `ui-rounded`, "SF Pro Rounded", sonst die Systemschrift. Keine Schriftdateien, keine externen Quellen.
 - Icons: Inline-SVG (Sprite in `index.html`, Nutzung über `<use href="#i-…">`), `stroke="currentColor"`.
   **Keine Emojis**, nirgends.
 - Belohnungen (`kind: belohnung`) sind optisch abgesetzt: Stern-Icon, eigener ruhiger Hintergrund.
 - Farben, Abstände, Schriftgrößen nur über CSS-Variablen in `:root` – keine Werte verstreut im Code.
-- Fachfarbe als Linie oder Punkt immer über `--subject-line`: Im Dunkeln mischt sie etwas Schriftfarbe dazu, damit sie zu sehen ist.
+- `--glow` ist die Fachfarbe leuchtend (für Flächen im Weg), `--glow-deep` ihre Unterkante; "Sonstiges" nimmt `--neutral`.
+- Fachfarbe als Linie oder Punkt immer über `--subject-line`: Sie mischt etwas Schriftfarbe dazu, damit sie auf dem dunklen Grund zu sehen ist.
 - `:hover` nur in `@media (hover: hover)`, sonst bleibt der Zustand auf dem iPhone nach dem Tippen hängen. Auf Touch zeigt `:active` den Druck.
 - Knöpfe, Checkboxen und Leisten sind nicht als Text markierbar (`user-select: none`), damit langes Drücken nichts auswählt.
 - Breiten: iPhone hochkant bis 599 px, iPhone quer bis 480 px Höhe (und unter 1240 px Breite), ab 1000 px passen alle
@@ -110,24 +111,27 @@ Merker, die nur ein Gerät betreffen, liegen über `flags.js` in localStorage: `
 abi-planer/
 ├── CLAUDE.md            Diese Vorgaben
 ├── index.html           App-Hülle: CSP, Kopf, Ansicht, Navigation, Dialog-Host, SVG-Sprite
-├── styles.css           Design-Tokens (hell/dunkel), Layout, Ansichten
+├── styles.css           Design-Tokens, Layout, Ansichten
 ├── forms.css            Fenster, Formulare, Einstellungen, Schnelleingabe, Meldung/Blinken (nach styles.css geladen)
 ├── side.css             Kopf mit Abi-Countdown, Bereich "Prüfungen", App-Raster ab 1240 px
 ├── phone.css            iPhone hochkant und quer (Tab-Leiste, Monatspunkte, Woche als Liste), Hinweise
+├── path.css             Ansicht "Weg": Straße, Banner, Stationen, Pokal, Bewegung und der schmale Kopf dazu
 ├── print.css            Drucklayouts (nur media="print"): A4, schwarz-weiß, Fachfarbe als Balken
 │
 ├── app.js               Start, eingefrorener Zustand, Navigation, Tastenkürzel, Minutentakt
 ├── actions.js           Alles, was Einträge ändert: speichern, melden mit "Rückgängig", Stelle zeigen
 ├── planner.js           Datenschicht: Warteschlange, Rückgängig, Abgleich mit anderen Fenstern
-├── header.js            Kopf mit Abi-Countdown, Werkzeugleiste (Monat/Woche/Tag, vor/zurück, Heute), Tab-Leiste
+├── header.js            Kopf mit Abi-Countdown, Werkzeugleiste (Weg/Tag/Woche/Monat, vor/zurück, Heute), Tab-Leiste
 ├── feedback.js          Meldung unten, Blinken, Scrollen an die richtige Stelle
 ├── flags.js             Merker nur für dieses Gerät (localStorage)
+├── path-scroll.js       Weg: Ring um die Station in der Bildschirmmitte, Knopf "Jetzt"
 ├── swipe.js             Waagrecht wischen blättert
 │
 ├── db.js                Datenmodell, Validierung, Speicher (IndexedDB + localStorage-Fallback)
 ├── dates.js             Datums- und Uhrzeit-Helfer, Ostersonntag (rein)
 ├── calendar.js          Kalenderwoche, Monatsraster, Zeitleiste, freie Zeiten, Statistik, Countdowns (rein)
 ├── planning.js          Wiederholungen, Offengebliebenes, Lernplan, Suche (rein)
+├── path.js              Weg: aktuelle Station, Zustand, Größe, Symbol, Lage und Kurve (rein)
 ├── parser.js            Freitext → Einträge (rein); die Muster stehen in parser-rules.js
 ├── parser-rules.js      Regeln für Datum, Feiertag, Uhrzeit, Dauer, Wiederholung, Fach und Art
 ├── cards.js             Entwurf der Vorschaukarten: Änderungen bleiben bei ihrem Textteil (rein)
@@ -147,6 +151,7 @@ abi-planer/
 ├── pwa.js               Service Worker registrieren, Update-Hinweis, Anleitung "Teilen → Zum Home-Bildschirm"
 ├── ui.js                DOM-Helfer (el, icon, replaceContent), Formatierer, Eintragszeile, Checkbox, leerer Zustand
 ├── views/
+│   ├── path.js          Weg: ab heute sieben Tage als Stationen an einer Straße, am Ende der Ring zur nächsten Prüfung
 │   ├── month.js         Monatsraster Mo–So, Chips (max. 3, sonst "+n"), Klausurtage
 │   ├── week.js          7 Spalten mit KW, Abhaken, "+" pro Tag, Seitenleiste Lernblöcke
 │   ├── day.js           Zeitleiste (Überschneidungen nebeneinander), ohne Uhrzeit, Schnell-Buttons, Belohnungsvorschlag
@@ -159,8 +164,7 @@ abi-planer/
 ├── dev-server.py        Lokaler Testserver ohne Cache (127.0.0.1:8123)
 ├── manifest.json        PWA-Manifest (standalone, Icons 192/512, maskable)
 ├── sw.js                Service Worker: alle App-Dateien offline, VERSION bei jeder Änderung erhöhen
-├── icons/               icon.svg (Quelle), icon-192.png, icon-512.png, apple-touch-icon.png (180)
-└── fonts/               (geplant) Source Serif 4 und Inter als woff2
+└── icons/               icon.svg (Quelle), icon-192.png, icon-512.png, apple-touch-icon.png (180)
 ```
 
 ## Zustand und Speichern
@@ -176,12 +180,28 @@ abi-planer/
 - Fehlt IndexedDB, wird in localStorage gespeichert; `adoptFallback` holt diese Einträge beim nächsten Start zurück.
   iOS trennt die Verbindung im Hintergrund manchmal: `db.js` verbindet sich dann neu.
 
+## Ansicht "Weg" (Startansicht)
+
+- Zeigt heute und die nächsten sechs Tage, soweit etwas eingetragen ist. Er beginnt immer heute: `navigate` setzt `cursor`
+  auf heute, Wischen, Pfeile und Pfeiltasten ändern nichts. Neue Einträge außerhalb der sieben Tage werden nur gemeldet.
+- **Stationen** (`path.js`): `done` (volle Farbe, Haken), `now` (volle Farbe, weißer Ring, Schild "Jetzt, noch 20 min" oder
+  "Als Nächstes"), `missed` (Zeit vorbei, nicht abgehakt: gestrichelt), `open`. Prüfungen sind groß, Pausen klein.
+  Symbol nach dem Titel (`ICONS`), sonst das der Art. Neben dem Kreis Uhrzeit, Titel (höchstens zwei Zeilen), Fach und Dauer.
+- **Bedienung:** Tipp auf den Kreis hakt ab, Tipp auf den Text öffnet den Eintrag.
+- **Banner je Tag** in der Farbe des Fachs mit der meisten Lernzeit (Prüfung geht vor, nie zweimal hintereinander dieselbe),
+  bleibt beim Scrollen unter dem Kopf stehen. Der Pokal am Tagesende wird golden, wenn alles abgehakt ist.
+- **Beim Öffnen** und beim Tipp auf "Weg" steht die aktuelle Station auf 42 % der Bildschirmhöhe (`STATION_LINE`).
+  Ist sie nicht zu sehen, erscheint unten links der Knopf "Jetzt".
+- **Neuzeichnen:** Gehüpft wird nur direkt nach dem Abhaken (`justToggled`), das Pulsieren läuft über `--phase` weiter,
+  die Scrollposition bleibt. Alle Bewegungen stehen in `@media (prefers-reduced-motion: no-preference)`.
+- **Straße:** ein SVG je Tag, das nur in die Breite gezogen wird (`preserveAspectRatio="none"`, `vector-effect`), höchstens 560 px.
+
 ## Fenster und Bedienung
 
 - Fenster: Enter drückt die Hauptaktion, Escape, X und ein Tipp daneben brechen ab. Bei ungespeicherten Eingaben fragt das
   Fenster nach ("Verwerfen" / "Weiter bearbeiten"). Beim Öffnen liegt der Fokus auf der Überschrift, damit auf dem iPhone
   nicht gleich die Tastatur aufgeht; das Fenster richtet sich nach dem sichtbaren Bereich (`--visible-height`).
-- Tasten am Mac: ← → blättern, T heute, E Eingabefeld, N neuer Eintrag, S oder / Suche, Cmd+Z rückgängig. Sie gelten nur,
+- Tasten am Mac: ← → blättern (im Weg ohne Wirkung), T heute (im Weg: zur aktuellen Station), E Eingabefeld, N neuer Eintrag, S oder / Suche, Cmd+Z rückgängig. Sie gelten nur,
   wenn kein Feld und kein Fenster aktiv ist. Escape leert das Eingabefeld, noch einmal Escape verlässt es.
   Die Liste steht in den Einstellungen (nur auf Geräten mit Maus). Neue Kürzel dort eintragen.
 - Waagrecht wischen blättert; am Bildschirmrand (24 px) gehört die Geste dem System.
@@ -240,7 +260,8 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 
 - Format `formatCountdown` in `calendar.js`: "12 T · 4 Std · 30 Min"; führende Nullen fallen weg
   ("2 Std · 30 Min", "44 Min"), erreicht oder vorbei: "vorbei". Minuten werden abgerundet.
-- Klausuren ohne Uhrzeit beginnen um 08:00 (`dateTimeOf`).
+- Klausuren ohne Uhrzeit beginnen um 08:00 (`dateTimeOf`). Für den Countdown im Kopf zählt die erste Prüfung, die am
+  `abiDate` mit Uhrzeit eingetragen ist.
 - Abi im Kopf (`abiStatus`): ohne Datum der Button "Abi-Datum eintragen", davor der Countdown, am Prüfungstag "Viel Erfolg",
   zwischen den Prüfungen der Countdown zur nächsten, danach "Abi geschafft".
 - Die App zeichnet sich zum Wechsel jeder Minute und bei `visibilitychange` neu (`refreshClock`); stand die Ansicht auf heute,
@@ -250,6 +271,7 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 ## Drucken
 
 - Button "Drucken" im Kopf → Fenster mit Monat, Woche oder Tag rund um die aktuelle Ansicht, dann `window.print()`.
+  Den Weg gibt es nicht auf Papier, dafür steht dort der Tag.
   Cmd+P ohne Auswahl druckt die sichtbare Ansicht (das Blatt in `#print-root` wird bei jedem Zeichnen mitgeführt).
 - Monat und Woche A4 quer, Tag A4 hoch (`@page` in `#print-page`, gesetzt von `print.js`), Rand 10 mm.
 - Im Druck nur das Blatt, keine Bedienelemente. Schwarz-weiß lesbar: Klausuren fett, wichtig mit Fahne,
@@ -291,7 +313,7 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 ## Code-Konventionen
 
 - Kleine, reine Funktionen; Logik ohne DOM gehört in die reinen Module (`calendar.js`, `planning.js`, `parser.js`, `cards.js`,
-  `dates.js`, `backup.js`) oder nach `db.js`, damit sie testbar ist.
+  `dates.js`, `backup.js`, `path.js`) oder nach `db.js`, damit sie testbar ist.
 - Keine Mutation von Daten: neue Objekte zurückgeben.
 - Funktionen < 50 Zeilen, Dateien < 800 Zeilen; wird eine Datei zu groß, nach Thema aufteilen.
 - Fehler nie verschlucken: im UI verständlich auf Deutsch melden (eigener Dialog/Hinweis). Unerwartete Fehler zeigt `reportError` als Meldung.

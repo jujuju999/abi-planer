@@ -36,7 +36,7 @@ function resetColors(rows) {
 function buildForm(settings) {
   const rows = settings.subjects.map(subjectRow);
   return el('div', { className: 'editor settings' }, [
-    field('Erste Abiprüfung (Beginn 08:00, leer = noch offen)', el('input', { attrs: { type: 'date', name: 'abiDate', value: settings.abiDate } }), { wide: true }),
+    field('Erste Abiprüfung (leer = noch offen)', el('input', { attrs: { type: 'date', name: 'abiDate', value: settings.abiDate } }), { wide: true }),
     field('Tagesansicht ab', select('dayStart', hourOptions(0, 23), String(settings.dayStart))),
     field('bis', select('dayEnd', hourOptions(1, 24), String(settings.dayEnd))),
     el('div', { className: 'field field-wide' }, [

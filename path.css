@@ -1,0 +1,244 @@
+/* Abi-Planer – Ansicht "Weg": Straße, Tagesbanner, Stationen, Pokal, Ring am Ende und der schmale Kopf dazu.
+   Nutzt nur die Variablen aus styles.css (:root). Wird nach phone.css geladen.
+   html trägt data-view, damit der Kopf weiß, welche Ansicht offen ist (app.js). */
+
+/* ---------- Rahmen ---------- */
+
+[data-view="path"] {
+  /* Höhe der Leiste, die beim Scrollen oben stehen bleibt: hier der Umschalter, auf dem iPhone hochkant der Kopf. */
+  --path-head: calc(61px + max(var(--space-2), var(--safe-top)));
+}
+[data-view="path"] .view { max-width: 560px; padding: 0; }
+[data-view="path"] .toolbar { height: var(--path-head); }
+/* Leuchtende Stationen würden sonst durch die Leisten schimmern. */
+[data-view="path"] .toolbar, [data-view="path"] .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-view="path"] .pager, [data-view="path"] .btn-today, [data-view="path"] .install-hint { display: none; }
+
+/* Die Prüfungen stehen hier am Ende des Wegs; nur neben ihm (ab 1240 px) ist Platz für ihre Liste. */
+@media (max-width: 1239px) {
+  [data-view="path"] .side { display: none; }
+}
+
+/* iPhone hochkant: eine feste Zeile mit Countdown, Suche und Einstellungen. */
+@media (max-width: 599px) {
+  [data-view="path"] { --path-head: calc(64px + var(--safe-top)); }
+  [data-view="path"] .toolbar, [data-view="path"] #open-print { display: none; }
+  [data-view="path"] .app-header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    grid-template-areas: "countdown settings";
+    height: var(--path-head);
+    margin-top: calc(-1 * var(--safe-top));
+    padding-block: var(--safe-top) 0;
+    background: var(--bg);
+  }
+  [data-view="path"] .header-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  [data-view="path"] .countdown { min-width: 0; }
+  [data-view="path"] .countdown small { overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ---------- Farben ---------- */
+
+.is-neutral { --glow: var(--neutral); --glow-deep: var(--neutral-deep); }
+.station.is-reward { --glow: var(--reward); --glow-deep: var(--reward-deep); }
+
+/* ---------- Straße ---------- */
+
+.path { padding-bottom: var(--space-6); }
+.path > .empty-state { margin: var(--space-4) var(--page-pad); }
+.path-day { position: relative; height: var(--height); }
+.road { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+/* Das Bild wird nur in die Breite gezogen; die Straße bleibt dabei gleich breit. */
+.road path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.road-edge { stroke: var(--road-edge); stroke-width: 112px; }
+.road-fill { stroke: var(--road); stroke-width: 108px; }
+
+/* ---------- Tagesbanner ---------- */
+
+@property --filled { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+.day-banner {
+  position: sticky;
+  top: var(--path-head);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: 64px;
+  margin: 0 var(--space-3);
+  padding: 0 18px 4px 22px;
+  border-radius: 22px;
+  background: var(--glow);
+  color: var(--on-glow);
+  box-shadow: inset 0 -5px 0 var(--glow-deep);
+}
+.day-banner-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.day-banner strong { font-size: 1.2rem; font-weight: 900; }
+.day-banner small { font-family: var(--font-text); font-size: 0.8rem; font-weight: 700; opacity: 0.75; }
+.day-ring {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, var(--glow) 76%, transparent 78%),
+    conic-gradient(var(--on-glow) calc(var(--filled) * 1turn), color-mix(in srgb, var(--on-glow) 22%, transparent) 0);
+  font-size: 0.85rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Stationen ---------- */
+
+.stations { list-style: none; margin: 0; padding: 0; }
+.station {
+  --coin: 70px;
+  --coin-rim: 6px;
+  --gap: 16px;
+  --dim: color-mix(in oklab, var(--glow) 24%, var(--bg));
+  --dim-deep: color-mix(in oklab, var(--glow) 15%, var(--bg));
+  position: absolute;
+  inset: var(--y) 0 auto;
+  height: 0;
+}
+.station.is-small { --coin: 48px; --coin-rim: 4px; --gap: 14px; }
+.station.is-large { --coin: 92px; }
+
+.coin {
+  position: absolute;
+  top: calc(var(--coin) / -2);
+  left: calc(var(--x) - var(--coin) / 2);
+  display: grid;
+  place-items: center;
+  width: var(--coin);
+  height: var(--coin);
+  border-radius: 50%;
+  background: var(--dim);
+  color: color-mix(in oklab, var(--glow) 82%, var(--bg));
+  box-shadow: 0 var(--coin-rim) 0 var(--dim-deep);
+}
+.coin .icon { width: 44%; height: 44%; stroke-width: 2.1; }
+.coin:active { transform: translateY(var(--coin-rim)); box-shadow: none; }
+
+.is-done .coin, .is-now .coin { background: var(--glow); color: var(--on-glow); box-shadow: 0 var(--coin-rim) 0 var(--glow-deep); }
+.is-done .coin .icon { stroke-width: 3; }
+.is-now .coin { outline: 4px solid var(--ink); outline-offset: 6px; }
+.is-missed .coin { border: 2.5px dashed color-mix(in oklab, var(--glow) 60%, var(--bg)); background: var(--bg); box-shadow: none; }
+.is-done .coin:active, .is-now .coin:active { box-shadow: none; }
+
+/* Die Station in der Bildschirmmitte (path-scroll.js) */
+.is-focus:not(.is-now) .coin { outline: 3px solid color-mix(in srgb, var(--ink) 34%, var(--bg)); outline-offset: 5px; }
+.is-focus:not(.is-now):not(.is-done) .coin { color: var(--glow); }
+.station .coin:focus-visible { outline: 3px solid var(--ink); outline-offset: 10px; }
+
+/* Der Text steht auf der Seite, auf der mehr Platz ist. */
+.station-text {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  transform: translateY(-50%);
+  line-height: 1.2;
+}
+.has-text-right .station-text { right: var(--space-4); left: calc(var(--x) + var(--coin) / 2 + var(--gap)); align-items: flex-start; text-align: left; }
+.has-text-left .station-text { right: calc(100% - var(--x) + var(--coin) / 2 + var(--gap)); left: var(--space-4); align-items: flex-end; text-align: right; }
+.station-time { font-size: 1.15rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.station-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+.station-meta { color: var(--ink-faint); font-size: 0.78rem; font-weight: 700; }
+.is-small .station-time { font-size: 0.95rem; }
+.is-small .station-title { color: var(--ink-soft); font-size: 0.85rem; }
+.is-done .station-time, .is-done .station-title { color: var(--ink-soft); }
+.now-label {
+  margin-bottom: var(--space-1);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.75rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+/* ---------- Pokal und Ring am Ende ---------- */
+
+.trophy { position: absolute; top: calc(var(--y) - 29px); left: calc(var(--x) - 29px); color: var(--line-strong); }
+.trophy .icon { display: block; width: 58px; height: 58px; stroke-width: 1.9; }
+.trophy.is-won { color: var(--reward); }
+
+.path-end { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: var(--space-2) var(--space-5) var(--space-5); text-align: center; }
+.ring {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, var(--surface) 81%, transparent 82%),
+    conic-gradient(var(--glow) calc(var(--filled) * 1turn), var(--line) 0);
+}
+.ring strong { font-size: 2.3rem; font-weight: 900; line-height: 1; }
+.ring small { max-width: 130px; margin-top: 6px; color: var(--ink-soft); font-weight: 700; }
+.path-end-title { font-size: 1.1rem; font-weight: 900; }
+
+/* ---------- Knopf "Jetzt" ---------- */
+
+.jump-now {
+  position: fixed;
+  bottom: calc(var(--space-4) + var(--safe-bottom));
+  left: calc(var(--space-4) + var(--safe-left));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--space-4) 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 4px 0 var(--line);
+  font-weight: 900;
+}
+.jump-now:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--line); }
+.jump-now.is-below .icon { transform: rotate(180deg); }
+.jump-now[hidden], .app:has(.toast:not([hidden])) .jump-now, .app:has(.quick-card) .jump-now { display: none; }
+@media (max-width: 599px) {
+  .jump-now { bottom: calc(var(--tabbar-h) + var(--space-4) + var(--safe-bottom)); }
+}
+
+/* ---------- Bewegung ---------- */
+
+.station.is-flashing { animation: none; }
+.station.is-flashing .coin { animation: flash-coin 0.8s ease-out 2; }
+@keyframes flash-coin { 0%, 40% { background: var(--ink); color: var(--bg); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .is-now .coin { animation: pulse 2400ms ease-in-out var(--phase, 0s) infinite; }
+  .station.is-fresh .coin { animation: hop 320ms ease-out; }
+  .day-ring.is-fresh { animation: fill-ring 500ms ease-out; }
+  .trophy.is-fresh .icon { animation: win 900ms ease-out; }
+}
+@keyframes pulse { 50% { outline-color: color-mix(in srgb, var(--ink) 62%, transparent); } }
+@keyframes hop {
+  35% { transform: translateY(-12px) scale(1.06); }
+  70% { transform: translateY(2px) scale(1.02, 0.96); }
+}
+@keyframes fill-ring { from { --filled: var(--filled-before); } }
+@keyframes win {
+  0% { transform: scale(0.7); }
+  40% { transform: scale(1.25); filter: drop-shadow(0 0 14px var(--reward)); }
+}

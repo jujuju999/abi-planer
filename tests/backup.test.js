@@ -8,7 +8,7 @@ test('createBackup: Format, Version, Zeitpunkt, Einstellungen und Einträge', ()
   const entry = entryAt({ id: 'a' }, 100);
   const data = backup.createBackup({ entries: [entry], settings: db.DEFAULT_SETTINGS, now: new Date(Date.UTC(2026, 11, 14, 16, 25)) });
   assertEqual([data.format, data.version, data.exported, data.entries.length, data.settings.abiDate],
-    ['abi-planer-backup', 1, '2026-12-14T16:25:00.000Z', 1, '2027-03-01']);
+    ['abi-planer-backup', 1, '2026-12-14T16:25:00.000Z', 1, '2027-01-13']);
   assertEqual(backup.backupFileName('2026-12-14'), 'abi-planer-2026-12-14.json');
 });
 test('parseBackup: Rundweg Export → Import ergibt dieselben Einträge', () => {

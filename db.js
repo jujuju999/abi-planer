@@ -26,7 +26,7 @@ export const DEFAULT_SUBJECTS = Object.freeze([
 ].map(Object.freeze));
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  abiDate: '2027-03-01',
+  abiDate: '2027-01-13',
   dayStart: 7,
   dayEnd: 22,
   subjects: DEFAULT_SUBJECTS,

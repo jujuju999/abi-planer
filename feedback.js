@@ -8,6 +8,8 @@ const TOAST_WITH_ACTION_MS = 8000;
 const FLASH_MS = 1600;
 const REVEAL_GAP = 12;
 const REVEAL_BOTTOM_GAP = 96;
+/** Weg: Auf dieser Höhe im Bild (Anteil von oben) steht die aktuelle Station nach dem Öffnen. */
+export const STATION_LINE = 0.42;
 
 let toastTimer = 0;
 
@@ -34,8 +36,23 @@ const scrollBehavior = () => (window.matchMedia('(prefers-reduced-motion: reduce
 /** Unterkante der Werkzeugleiste, die beim Scrollen oben stehen bleibt. */
 const toolbarBottom = () => Math.max(0, $('#toolbar').getBoundingClientRect().bottom);
 
+/** Weg: Kopf und Tagesbanner bleiben oben stehen, deshalb kommt die Station in die Mitte statt an den oberen Rand. */
+function scrollToStation(node, behavior) {
+  window.scrollBy({ top: node.getBoundingClientRect().top - window.innerHeight * STATION_LINE, behavior });
+}
+
+/** Weg: die aktuelle Station in die Mitte holen; ist alles abgehakt, bleibt der Bildlauf, wo er ist. */
+export function scrollToCurrentStation(behavior = scrollBehavior()) {
+  const node = $('#view .station.is-now');
+  if (node) scrollToStation(node, behavior);
+}
+
 /** Ein Element ins Bild holen: in der Wochenleiste waagrecht mittig, senkrecht unter die Werkzeugleiste. */
 export function reveal(node) {
+  if (node.matches('.station')) {
+    scrollToStation(node, scrollBehavior());
+    return;
+  }
   const scroller = node.closest('.week-columns');
   const rect = node.getBoundingClientRect();
   if (scroller) {

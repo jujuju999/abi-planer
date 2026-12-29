@@ -25,6 +25,7 @@
   display: block;
   font-family: var(--font-head);
   font-size: var(--text-lg);
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

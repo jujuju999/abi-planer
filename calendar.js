@@ -5,9 +5,10 @@ import {
   addDays, addMonths, daysBetween, isTime, parseISODate, startOfWeek, toISODate, toMinutes, toTime,
 } from './dates.js';
 
-export const VIEWS = Object.freeze(['month', 'week', 'day']);
+export const VIEWS = Object.freeze(['path', 'day', 'week', 'month']);
 
 const DAYS_PER_WEEK = 7;
+const PATH_DAYS = 7;
 const SLOT_MINUTES = 15;
 const MIN_BLOCK_MINUTES = 30;
 const URGENT_DAYS = 7;
@@ -38,8 +39,9 @@ export function monthGrid(iso) {
   return Array.from({ length: weekCount }, (_, w) => weekDays(addDays(start, w * DAYS_PER_WEEK)));
 }
 
-/** Einen Schritt vor (+1) oder zurück (-1) in der jeweiligen Ansicht. */
+/** Einen Schritt vor (+1) oder zurück (-1) in der jeweiligen Ansicht. Der Weg beginnt immer heute und blättert nicht. */
 export function shiftCursor(view, cursor, step) {
+  if (view === 'path') return cursor;
   if (view === 'day') return addDays(cursor, step);
   if (view === 'week') return addDays(cursor, step * DAYS_PER_WEEK);
   return addMonths(cursor, step);
@@ -48,7 +50,7 @@ export function shiftCursor(view, cursor, step) {
 /** Blättern: Kommt der laufende Zeitraum wieder ins Bild, zählt heute (für "+" und den Wechsel in die Tagesansicht). */
 export function stepCursor(view, cursor, step, today) {
   const next = shiftCursor(view, cursor, step);
-  if (view === 'day') return next;
+  if (view === 'day' || view === 'path') return next;
   const isCurrent = view === 'month' ? next.slice(0, 7) === today.slice(0, 7) : startOfWeek(next) === startOfWeek(today);
   return isCurrent ? today : next;
 }
@@ -56,14 +58,15 @@ export function stepCursor(view, cursor, step, today) {
 /** Sichtbarer Zeitraum einer Ansicht, inklusive Rand. */
 export function rangeFor(view, cursor) {
   if (view === 'day') return { from: cursor, to: cursor };
+  if (view === 'path') return { from: cursor, to: addDays(cursor, PATH_DAYS - 1) };
   if (view === 'week') return { from: startOfWeek(cursor), to: addDays(startOfWeek(cursor), DAYS_PER_WEEK - 1) };
   const grid = monthGrid(cursor);
   return { from: grid[0][0], to: grid[grid.length - 1][DAYS_PER_WEEK - 1] };
 }
 
-/** Bezugsdatum für Beispielsätze: in der Tagesansicht der Tag, sonst Beginn der Ansicht, frühestens heute. */
+/** Bezugsdatum für Beispielsätze: in Tag und Weg der (erste) Tag, sonst Beginn der Ansicht, frühestens heute. */
 export function referenceDate(view, cursor, today) {
-  if (view === 'day') return cursor;
+  if (view === 'day' || view === 'path') return cursor;
   const start = view === 'month' ? `${cursor.slice(0, 7)}-01` : startOfWeek(cursor);
   return start > today ? start : today;
 }
@@ -245,10 +248,12 @@ export function splitExams(entries, now) {
 /**
  * Stand des Abiturs für den Kopf der App: `unset` (kein Datum), `before` (Countdown zur ersten Prüfung),
  * `today` (heute wird geschrieben), `between` (Countdown zur nächsten Prüfung) oder `done`.
+ * Ist die erste Prüfung mit Uhrzeit eingetragen, zählt ihr Beginn, sonst 08:00.
  */
 export function abiStatus({ abiDate, exams, now }) {
   if (!abiDate) return { phase: 'unset' };
-  const start = dateTimeOf(abiDate);
+  const first = exams.filter((exam) => exam.date === abiDate && exam.time).map((exam) => exam.time).sort()[0];
+  const start = dateTimeOf(abiDate, first);
   if (now < start) return { phase: 'before', countdown: formatCountdown(start, now) };
   const today = toISODate(now);
   const { upcoming, past } = splitExams(exams, now);

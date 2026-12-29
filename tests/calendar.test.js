@@ -22,6 +22,7 @@ test('stepCursor: Zurück im laufenden Zeitraum zählt wieder heute', () => {
   assertEqual(calendar.stepCursor('month', '2027-01-03', -1, today), today);
   assertEqual(calendar.stepCursor('day', '2026-12-28', -1, today), '2026-12-27', 'Tag: einfach der Vortag');
   assertEqual(calendar.stepCursor('week', today, 1, today), '2027-01-02');
+  assertEqual(calendar.stepCursor('path', today, 1, today), today, 'Weg: beginnt immer heute');
   assertEqual(calendar.stepCursor('month', '2026-12-28', 1, '2026-12-30'), '2027-01-28', 'Randtage des Rasters zählen nicht');
 });
 test('shiftCursor blättert Tag, Woche und Monat (Monatsende wird begrenzt)', () => {
@@ -31,6 +32,7 @@ test('shiftCursor blättert Tag, Woche und Monat (Monatsende wird begrenzt)', ()
 });
 test('rangeFor liefert den sichtbaren Zeitraum je Ansicht', () => {
   assertEqual(calendar.rangeFor('day', '2026-12-17'), { from: '2026-12-17', to: '2026-12-17' });
+  assertEqual(calendar.rangeFor('path', '2026-12-30'), { from: '2026-12-30', to: '2027-01-05' });
   assertEqual(calendar.rangeFor('week', '2026-12-17'), { from: '2026-12-14', to: '2026-12-20' });
   assertEqual(calendar.rangeFor('month', '2026-12-17'), { from: '2026-11-30', to: '2027-01-03' });
 });
@@ -140,6 +142,10 @@ test('abiStatus: vor dem Abi läuft der Countdown', () => {
   const status = calendar.abiStatus({ abiDate: '2027-03-01', exams: [], now: new Date(2026, 11, 26, 10, 20) });
   assertEqual(status, { phase: 'before', countdown: '64 T · 21 Std · 40 Min' });
   assertEqual(calendar.abiStatus({ abiDate: '', exams: [], now: new Date(2026, 11, 26) }), { phase: 'unset' });
+});
+test('abiStatus: ist die erste Prüfung mit Uhrzeit eingetragen, zählt der Countdown bis zu ihr', () => {
+  const exams = [sample({ kind: 'klausur', title: 'Deutsch Abi', date: '2027-01-13', time: '09:00' }), sample({ kind: 'klausur', title: 'Englisch Abi', date: '2027-01-15', time: '10:00' })];
+  assertEqual(calendar.abiStatus({ abiDate: '2027-01-13', exams, now: new Date(2027, 0, 13, 7, 30) }), { phase: 'before', countdown: '1 Std · 30 Min' });
 });
 test('abiStatus: am ersten Prüfungstag, zwischen den Prüfungen und danach', () => {
   const exam = (title, date, time = '09:00') => sample({ kind: 'klausur', title, date, time });
