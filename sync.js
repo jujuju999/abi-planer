@@ -1,9 +1,11 @@
 // Abgleich mit den anderen Geräten: hochladen, was vorgemerkt ist, und Neues holen. Läuft im Hintergrund.
 // Die Daten liegen immer zuerst auf dem Gerät; ohne Verbindung geht alles weiter und wird später nachgeholt.
 
+import { toISODate } from './dates.js';
 import { ALL_FROM, ALL_TO, validateEntry, validateSettings } from './db.js';
 import { createCode, decryptItem, deriveKeys, encryptItem, parseCode } from './sync-crypto.js';
 import { SETTINGS_ID, duplicateIds, pickRemote, stampOf } from './sync-rules.js';
+import { widgetEntries } from './widget-feed.js';
 
 const BATCH = 200;
 const MAX_BYTES = 74900; // je Eintrag; verschlüsselt sind das knapp 100000 Zeichen, die Grenze der Datenbank (supabase/schema.sql)
@@ -11,6 +13,9 @@ const PUSH_DELAY_MS = 1500;
 const PULL_EVERY_MS = 30 * 1000;
 const FAILED_TEXT = 'Der Abgleich klappt gerade nicht. Deine Änderungen sind hier gespeichert.';
 const ENDED_TEXT = 'Der Abgleich wurde auf einem anderen Gerät beendet. Deine Einträge sind noch hier.';
+const WIDGET_TEXT = 'Das Widget bekommt gerade keine neuen Aufgaben. Der Abgleich deiner Geräte läuft weiter.';
+/** Daran scheitert auch der Abgleich selbst: Der nächste Durchgang meldet es. */
+const SYNC_CODES = Object.freeze(['offline', 'planner_unknown_space']);
 
 const allEntries = (store) => store.getEntries(ALL_FROM, ALL_TO);
 const isVisible = () => document.visibilityState === 'visible';
@@ -109,6 +114,7 @@ export function createSync({ store, planner, call }) {
   let running = null;
   let isStale = false;
   let timer = 0;
+  let widgetKnows = ''; // zuletzt ans Widget geschickt; leer nach jedem Start, dann geht die Liste einmal sicher raus
 
   function report(changes) {
     status = { ...status, message: '', ...changes };
@@ -122,11 +128,29 @@ export function createSync({ store, planner, call }) {
     return connection;
   }
 
+  /**
+   * Titel und Zeiten der nächsten Tage lesbar für das Widget hochladen, wenn sich daran etwas geändert hat.
+   * @returns {Promise<string>} Hinweis, wenn nur das nicht klappt, sonst ''
+   */
+  async function updateWidget({ space }) {
+    const entries = widgetEntries(await allEntries(store), toISODate(new Date()));
+    const list = JSON.stringify([space, entries]);
+    if (list === widgetKnows) return '';
+    try {
+      // false: Gerade schreibt noch ein anderer Abgleich. Der nächste Durchgang versucht es wieder.
+      if (await call('planner_widget_put', { p_space: space, p_entries: entries })) widgetKnows = list;
+      return '';
+    } catch (error) {
+      if (SYNC_CODES.includes(error.code)) throw error;
+      return WIDGET_TEXT;
+    }
+  }
+
   /** Stand nach einem gelungenen Durchgang */
-  async function reportDone() {
+  async function reportDone(widgetProblem) {
     const { tooLong } = await readWaiting(store);
-    const problem = tooLong.length > 0 && { state: 'error', message: `„${tooLong[0].title}“ ist zu lang für den Abgleich. Kürze die Notiz.` };
-    report({ state: 'ok', at: Date.now(), ...problem });
+    const problem = tooLong.length > 0 ? `„${tooLong[0].title}“ ist zu lang für den Abgleich. Kürze die Notiz.` : widgetProblem;
+    report({ state: problem ? 'error' : 'ok', at: Date.now(), message: problem });
   }
 
   async function run() {
@@ -139,7 +163,8 @@ export function createSync({ store, planner, call }) {
         isMore = (await exchange({ store, planner, call }, current)) || (await mergeTwins({ store, planner }));
         current = await loadConnection(); // vielleicht wurde hier inzwischen beendet oder anders verbunden
       }
-      return current ? await reportDone() : report({ state: 'off', at: 0 });
+      const widgetProblem = current ? await updateWidget(current) : '';
+      return (await loadConnection()) ? await reportDone(widgetProblem) : report({ state: 'off', at: 0 });
     } catch (error) {
       if (!(await loadConnection())) return report({ state: 'off', at: 0 });
       report({ state: error.code === 'offline' ? 'offline' : 'error', message: reasonOf(error) });

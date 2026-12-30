@@ -17,15 +17,16 @@ Veröffentlichung später über GitHub Pages im Account `jujuju999`
   ES-Module (`<script type="module">`, `import`/`export`) sind erlaubt.
 - **Kein Login, keine Accounts, keine E-Mail, kein Tracking.**
   Die App macht keine Netzwerkanfragen an fremde Hosts (auch keine Google Fonts, keine CDNs).
-  **Zwei Ausnahmen (von Julius freigegeben):** der verschlüsselte Abgleich mit seiner eigenen Datenbank bei Supabase
-  (siehe "Abgleich", nur wenn er ihn einschaltet) und die Spracherkennung des Browsers
+  **Drei Ausnahmen (von Julius freigegeben):** der verschlüsselte Abgleich mit seiner eigenen Datenbank bei Supabase
+  (siehe "Abgleich", nur wenn er ihn einschaltet), Titel und Zeiten der nächsten zwei Wochen, die dort lesbar für das
+  Widget liegen (siehe "Widget", nur mit eingeschaltetem Abgleich), und die Spracherkennung des Browsers
   (`webkitSpeechRecognition`, de-DE) im Mikrofon-Button der Schnelleingabe. Der Browser schickt die
   Aufnahme dabei an seinen Sprachdienst (Chrome: Google, Safari: je nach Gerät Apple). Sie startet nur
   nach einem Tipp aufs Mikrofon, nie von selbst.
   Durchgesetzt wird die Regel von der Content-Security-Policy in `index.html`: Der Browser lädt nur von der eigenen Adresse
   und sendet nur dorthin und an die eigene Datenbank. `'unsafe-inline'` steht dort nur bei Stilen (Seitenformat für den Druck), nie bei Skripten.
 - **Daten liegen auf dem Gerät:** IndexedDB, Fallback localStorage (wenn IndexedDB fehlt oder sich nicht öffnen lässt).
-  Der Abgleich ist nur eine verschlüsselte Kopie. Ohne Verbindung geht alles weiter.
+  Der Abgleich ist nur eine verschlüsselte Kopie, lesbar ist dort allein die Liste für das Widget. Ohne Verbindung geht alles weiter.
 - **Komplett offline-fähig:** Service Worker cacht alle App-Dateien inklusive Schriften.
 - **Touch-first:** Jedes Tap-Ziel mindestens 44 × 44 px (`--tap`).
 - **Hoch- und Querformat** auf iPhone und iPad, Safe Areas (`env(safe-area-inset-*)`) beachten.
@@ -129,7 +130,7 @@ abi-planer/
 ├── flags.js             Merker nur für dieses Gerät (localStorage)
 ├── path-scroll.js       Weg: Ring um die Station in der Bildschirmmitte, Knopf "Jetzt"
 ├── swipe.js             Waagrecht wischen blättert
-├── sync.js              Abgleich: hochladen, übernehmen, Zeitplan, verbinden und beenden
+├── sync.js              Abgleich: hochladen, übernehmen, Zeitplan, verbinden und beenden; schickt die Liste fürs Widget
 ├── sync-server.js       Abgleich: Adresse, öffentlicher Schlüssel und Anfragen an die Datenbank
 ├── sync-ui.js           Abgleich: Bereich in den Einstellungen
 │
@@ -144,6 +145,7 @@ abi-planer/
 ├── backup.js            Sicherung bauen, lesen, per id zusammenführen, Erinnerung (rein)
 ├── sync-crypto.js       Abgleich: Code, Schlüssel, Ver- und Entschlüsseln (rein)
 ├── sync-rules.js        Abgleich: wer gewinnt, was doppelt ist, wann ein Hinweis nötig ist (rein)
+├── widget-feed.js       Widget auf dem iPhone: welche Einträge es zu sehen bekommt (rein)
 │
 ├── quick-entry.js       Eingabefeld oben: Live-Vorschau als bearbeitbare Karten
 ├── speech.js            Spracherkennung für den Mikrofon-Button (de-DE)
@@ -170,7 +172,8 @@ abi-planer/
 ├── tests.html           Browser-Test-Runner für alle reinen Funktionen und den Speicher
 ├── tests/               Je Modul eine Datei (*.test.js), parser-cases.js (Sätze der Schnelleingabe), harness.js
 ├── dev-server.py        Lokaler Testserver ohne Cache (127.0.0.1:8123)
-├── supabase/schema.sql  Tabellen und Funktionen für den Abgleich (einmal in Supabase ausgeführt)
+├── supabase/schema.sql  Tabellen und Funktionen für den Abgleich und das Widget (einmal in Supabase ausgeführt)
+├── supabase/functions/widget-plan/index.js  Edge Function, über die das Widget liest (läuft bei Supabase, nicht in der App)
 ├── manifest.json        PWA-Manifest (standalone, Icons 192/512, maskable)
 ├── sw.js                Service Worker: alle App-Dateien offline, VERSION bei jeder Änderung erhöhen
 └── icons/               icon.svg (Quelle), icon-192.png, icon-512.png, apple-touch-icon.png (180)
@@ -328,8 +331,8 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 - **Einschalten:** Einstellungen → Abgleich. Ein Gerät startet und zeigt einen Code (26 Zeichen), die anderen geben ihn ein.
   Aus dem Code entstehen per HKDF die Kennung des Bereichs und der Schlüssel (AES-256-GCM). Die Datenbank sieht nur
   Kennungen und Zeitpunkte. Der Code liegt nur auf den Geräten und kommt nie in die Sicherung, ins Repo oder in Meldungen.
-- **Datenbank:** Supabase-Projekt "fokus3", eigene Tabellen `planner_spaces` und `planner_items`. Niemand kommt direkt daran,
-  nur über die Funktionen `planner_create`, `planner_sync`, `planner_delete` (`supabase/schema.sql`). Die Adresse steht in
+- **Datenbank:** Supabase-Projekt "fokus3", eigene Tabellen `planner_spaces` und `planner_items` (und `planner_widget`, siehe "Widget").
+  Niemand kommt direkt daran, nur über die Funktionen `planner_create`, `planner_sync`, `planner_delete` (`supabase/schema.sql`). Die Adresse steht in
   `sync-server.js` und in der CSP (ein Test vergleicht beide). Nie den geheimen Schlüssel verwenden.
 - **Ablauf:** Jede Änderung wird zuerst lokal gespeichert und in derselben Transaktion im Speicher `pending` vorgemerkt, auch
   Löschungen. `sync.js` lädt nach 1,5 Sekunden hoch, holt alle 30 Sekunden Neues, dazu beim Öffnen, Verlassen und wenn die
@@ -354,10 +357,23 @@ für Wiederholungen; `id`, `done`, `note`, Zeitstempel ergänzt `createEntry` in
 - Der Hinweis über der Ansicht kommt nur bei echten Problemen (`syncProblem`), nicht bei jeder kurzen Funkstille.
   Ein Tipp darauf öffnet die Einstellungen gleich beim Abgleich.
 
+## Widget auf dem iPhone
+
+- Ein Widget der Claude-App ("Mein Fokus-Timer", liegt nicht in diesem Repo) zeigt die aktuelle Station. Es kann den Code des Abgleichs
+  nicht kennen, darum liegt für das Widget eine zweite, **unverschlüsselte** Liste in der Datenbank (von Julius am 30.12.2026 freigegeben).
+- **Was drinsteht** (`widgetEntries` in `widget-feed.js`): offene Einträge von heute bis in zwei Wochen, je Eintrag nur `date`, `time`,
+  `dur` und `title`. Nie Notizen, Fach, Art oder Erledigtes. Neue Felder nur mit seiner Freigabe.
+- **Schreiben:** `updateWidget` in `sync.js` am Ende jedes Durchgangs, nur wenn sich die Liste geändert hat, dazu einmal nach jedem Start.
+  Nur mit eingeschaltetem Abgleich. Klappt nur das nicht, läuft der Abgleich weiter, und der Hinweis sagt es.
+- **Datenbank:** eine Zeile in `planner_widget`. `planner_widget_put` nimmt nur einen bestehenden Abgleich an. "Überall beenden" leert die Liste.
+- **Lesen:** `…/functions/v1/widget-plan/<Kennung>`. Die Kennung ist geheim, entsteht in der Datenbank und kommt nie ins Repo oder in Meldungen.
+  Ändern lässt sich damit nichts.
+- Welche Station gerade dran ist, rechnet das Widget wie `currentStation` in `path.js`. Ändert sich die Regel, muss das Widget mitziehen.
+
 ## Code-Konventionen
 
 - Kleine, reine Funktionen; Logik ohne DOM gehört in die reinen Module (`calendar.js`, `planning.js`, `parser.js`, `cards.js`,
-  `dates.js`, `backup.js`, `path.js`, `sync-rules.js`, `sync-crypto.js`) oder nach `db.js`, damit sie testbar ist.
+  `dates.js`, `backup.js`, `path.js`, `sync-rules.js`, `sync-crypto.js`, `widget-feed.js`) oder nach `db.js`, damit sie testbar ist.
 - Keine Mutation von Daten: neue Objekte zurückgeben.
 - Funktionen < 50 Zeilen, Dateien < 800 Zeilen; wird eine Datei zu groß, nach Thema aufteilen.
 - Fehler nie verschlucken: im UI verständlich auf Deutsch melden (eigener Dialog/Hinweis). Unerwartete Fehler zeigt `reportError` als Meldung.

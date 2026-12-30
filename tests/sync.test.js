@@ -1,6 +1,7 @@
 // Abgleich: Code und Verschlüsselung, Regeln und zwei Geräte mit einer nachgebauten Datenbank.
 
 import { mergeEntries } from '../backup.js';
+import { toISODate } from '../dates.js';
 import { ALL_FROM, ALL_TO, openIdbStore, updateEntry } from '../db.js';
 import { createPlanner } from '../planner.js';
 import { createSync } from '../sync.js';
@@ -69,7 +70,8 @@ const refused = (code) => Object.assign(new Error('Der Abgleich antwortet gerade
 /** Nachbau von supabase/schema.sql: Je Eintrag gewinnt der größere Zeitpunkt, Verlierer bekommen den gültigen Stand zurück. */
 function fakeServer() {
   const spaces = new Map();
-  const server = { isOnline: true, spaces, beforeAnswer: async () => undefined };
+  const noWidget = { space: null, entries: [] };
+  const server = { isOnline: true, spaces, widget: noWidget, beforeAnswer: async () => undefined };
   const isAllowed = ({ updated, deleted, payload }) => Number.isInteger(updated) && updated > 0
     && (deleted || (typeof payload === 'string' && payload.length <= 100000));
   function exchange(space, after, incoming) {
@@ -87,11 +89,21 @@ function fakeServer() {
     spaces.set(id, { rev: 0, items: new Map() });
     return null;
   }
-  function answer(name, { p_space: id, p_after: after, p_items: incoming }) {
+  function remove(id) {
+    if (server.widget.space === id) server.widget = noWidget;
+    spaces.delete(id);
+  }
+  /** Die Liste für das Widget gehört dem Abgleich, der zuerst da war. */
+  function showInWidget(id, entries) {
+    if (server.widget.space && server.widget.space !== id) return false;
+    server.widget = { space: id, entries };
+    return true;
+  }
+  function answer(name, { p_space: id, p_after: after, p_items: incoming, p_entries: entries }) {
     if (name === 'planner_create') return create(id);
-    if (name === 'planner_delete') return void spaces.delete(id);
+    if (name === 'planner_delete') return void remove(id);
     if (!spaces.has(id)) throw Object.assign(new Error('Zu diesem Code gibt es keinen Abgleich.'), { code: 'planner_unknown_space' });
-    return exchange(spaces.get(id), after, incoming);
+    return name === 'planner_widget_put' ? showInWidget(id, entries) : exchange(spaces.get(id), after, incoming);
   }
   server.call = async (name, body) => {
     if (!server.isOnline) throw offline();
@@ -372,7 +384,8 @@ test('Abgleich: bricht eine Anfrage ab, während die App zurückkommt, folgt gle
   await phone.add('Kino');
   await phone.sync.now();
   let count = 0;
-  server.beforeAnswer = async () => {
+  server.beforeAnswer = async (name) => {
+    if (name !== 'planner_sync') return;
     count += 1;
     if (count > 1) return;
     mac.sync.now(); // iOS hat die App angehalten, die alte Anfrage ist verloren
@@ -385,4 +398,58 @@ test('Abgleich: eine Fehlermeldung vom Browser wird nicht gezeigt, sondern ein v
   server.beforeAnswer = async () => { throw new TypeError('Load failed'); };
   await messageOf(() => mac.sync.now());
   assertEqual(statusOf(mac.sync), { ...statusOf(mac.sync), state: 'error', message: 'Der Abgleich klappt gerade nicht. Deine Änderungen sind hier gespeichert.' });
+}));
+
+// ---------- Widget auf dem iPhone ----------
+const today = toISODate(new Date());
+/** Ein Eintrag von früher: Das Widget zeigt ihn nie, egal wann die Tests laufen. */
+const addOld = ({ mac }) => mac.add('Gym', { date: '2020-01-01' });
+const widgetTitles = (server) => server.widget.entries.map(({ title }) => title);
+/** Lässt nur Anfragen für das Widget scheitern. */
+const failWidget = (server, error) => { server.beforeAnswer = async (name) => { if (name === 'planner_widget_put') throw error; }; };
+
+test('Widget: bekommt offene Einträge von allen Geräten, nur Titel und Zeiten, und Abgehaktes fällt weg', () => withDevices(({ mac }) => mac.add('Reading', { date: today, time: '09:00', dur: 60, note: 'S. 12' }), async ({ phone, server, both }) => {
+  await phone.add('Listening', { date: today, time: '08:00', dur: 45 });
+  await both();
+  assertEqual(server.widget.entries, [{ date: today, time: '08:00', dur: 45, title: 'Listening' }, { date: today, time: '09:00', dur: 60, title: 'Reading' }]);
+  await phone.planner.update(await phone.find('Listening'), { done: true });
+  await phone.sync.now();
+  assertEqual(widgetTitles(server), ['Reading']);
+}));
+test('Widget: geschickt wird nur, wenn sich dort etwas ändert', () => withDevices(addOld, async ({ mac, server }) => {
+  let count = 0;
+  server.beforeAnswer = async (name) => { if (name === 'planner_widget_put') count += 1; };
+  await mac.sync.now();
+  await mac.planner.update(await mac.find('Gym'), { note: 'Beine' });
+  await mac.sync.now();
+  assertEqual(count, 0, 'eine Notiz sieht das Widget nicht');
+  await mac.add('Kino', { date: today });
+  await mac.sync.now();
+  await mac.sync.now();
+  assertEqual([count, widgetTitles(server)], [1, ['Kino']]);
+}));
+test('Widget: nimmt die Datenbank die Liste nicht an, läuft der Abgleich weiter, und der Hinweis sagt es', () => withDevices(addOld, async ({ mac, phone, server }) => {
+  failWidget(server, refused());
+  await mac.add('Kino', { date: today });
+  await mac.sync.now();
+  await phone.sync.now();
+  const { state, message } = statusOf(mac.sync);
+  assertEqual([state, message.startsWith('Das Widget bekommt gerade keine neuen Aufgaben'), await phone.titles()], ['error', true, ['Gym', 'Kino']]);
+  server.beforeAnswer = async () => undefined;
+  await mac.sync.now();
+  assertEqual([statusOf(mac.sync).state, widgetTitles(server)], ['ok', ['Kino']]);
+}));
+test('Widget: ohne Verbindung wird die Liste nachgeholt', () => withDevices(addOld, async ({ mac, server }) => {
+  failWidget(server, offline());
+  await mac.add('Kino', { date: today });
+  assertEqual([await messageOf(() => mac.sync.now()), statusOf(mac.sync).state], ['Keine Verbindung.', 'offline']);
+  server.beforeAnswer = async () => undefined;
+  await mac.sync.now();
+  assertEqual([statusOf(mac.sync).state, widgetTitles(server)], ['ok', ['Kino']]);
+}));
+test('Widget: wird der Abgleich beendet, während die Liste hochgeht, ist er danach aus', () => withDevices(addOld, async ({ mac, server }) => {
+  server.beforeAnswer = async (name) => { if (name === 'planner_widget_put') await mac.sync.leave({ isEverywhere: true }); };
+  await mac.add('Kino', { date: today });
+  await mac.sync.now();
+  assertEqual([statusOf(mac.sync).state, server.widget.entries, await mac.titles()], ['off', [], ['Gym', 'Kino']]);
 }));

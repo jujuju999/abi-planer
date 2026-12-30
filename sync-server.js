@@ -39,7 +39,7 @@ function parseJson(text) {
   }
 }
 
-/** Ruft eine der Funktionen planner_create, planner_sync oder planner_delete auf. */
+/** Ruft eine der Funktionen planner_create, planner_sync, planner_widget_put oder planner_delete auf. */
 export async function callServer(name, body) {
   const { isOk, status, text } = await request(name, body);
   const answer = parseJson(text);

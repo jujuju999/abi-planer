@@ -6,7 +6,8 @@ import { field, formError, showFormError } from './forms.js';
 import { formatCode } from './sync-crypto.js';
 import { el, formatDayShort, icon } from './ui.js';
 
-const OFF_HINT = 'Im Moment liegt alles nur auf diesem Gerät. Mit dem Abgleich zeigen Mac, iPhone und iPad immer dasselbe. Deine Einträge werden verschlüsselt, bevor sie das Gerät verlassen.';
+const WIDGET_HINT = 'Titel und Zeiten der nächsten zwei Wochen liegen unverschlüsselt in deiner Datenbank, damit das Widget auf dem iPhone sie zeigen kann.';
+const OFF_HINT = 'Im Moment liegt alles nur auf diesem Gerät. Mit dem Abgleich zeigen Mac, iPhone und iPad immer dasselbe, und das Widget kennt deine Aufgaben. Deine Einträge werden verschlüsselt, bevor sie das Gerät verlassen.';
 const CODE_HINT = 'Gib diesen Code auf dem anderen Gerät an derselben Stelle ein. Wer ihn hat, kann deinen Planer lesen und ändern.';
 const JOINED_TEXT = 'Dieses Gerät zeigt jetzt dasselbe wie das andere. Änderungen gleichen sich von selbst ab.';
 const JOINED_LATER_TEXT = 'Der erste Abgleich hat noch nicht geklappt. Er wird von selbst nachgeholt. Den Stand siehst du in den Einstellungen unter „Abgleich“.';
@@ -38,7 +39,7 @@ function offContent({ onCreate, onJoin }) {
     },
   });
   return [
-    el('p', { className: 'field-hint', text: OFF_HINT }),
+    el('p', { className: 'field-hint', text: `${OFF_HINT} Eine Ausnahme: ${WIDGET_HINT}` }),
     el('div', { className: 'data-actions' }, [button('Auf diesem Gerät starten', onCreate, { name: 'sync' })]),
     field('Läuft er schon auf einem anderen Gerät? Dann hier dessen Code:', input),
     el('div', { className: 'data-actions' }, [button('Verbinden', () => onJoin(input.value))]),
@@ -53,6 +54,7 @@ function onContent(code, { onCopy, onNow, onLeave }) {
     el('div', { className: 'data-actions' }, [
       button('Code kopieren', onCopy), button('Jetzt abgleichen', onNow, { name: 'sync' }), button('Beenden', onLeave),
     ]),
+    el('p', { className: 'field-hint', text: WIDGET_HINT }),
   ];
 }
 

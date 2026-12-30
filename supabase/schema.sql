@@ -1,5 +1,6 @@
--- Abi-Planer: Abgleich zwischen Mac, iPhone und iPad.
+-- Abi-Planer: Abgleich zwischen Mac, iPhone und iPad, dazu die Liste für das Widget auf dem iPhone.
 -- Die Inhalte kommen verschlüsselt an. Die Datenbank sieht nur Kennungen und Zeitpunkte, keine Titel oder Notizen.
+-- Einzige Ausnahme ist planner_widget: Titel und Zeiten der nächsten zwei Wochen.
 -- Einmal komplett ausführen. Mehrmals ausführen schadet nicht.
 
 create table if not exists public.planner_spaces (
@@ -83,11 +84,54 @@ begin
   return v_result;
 end $$;
 
--- Abgleich beenden: löscht alles dazu aus der Datenbank.
+-- ---------- Widget auf dem iPhone ----------
+
+-- Titel und Zeiten der nächsten Tage, lesbar gespeichert, damit das Widget sie zeigen kann.
+-- Es gibt genau eine Zeile. `id` ist die geheime Kennung, unter der das Widget liest. Sie entsteht hier und steht nicht im Repo.
+create table if not exists public.planner_widget (
+  id text primary key check (id ~ '^[A-Za-z0-9_-]{43}$'),
+  space_id text references public.planner_spaces (id) on delete set null,
+  entries jsonb not null default '[]',
+  saved_at timestamptz
+);
+create unique index if not exists planner_widget_single on public.planner_widget ((true));
+create index if not exists planner_widget_space on public.planner_widget (space_id);
+alter table public.planner_widget enable row level security;
+revoke all on public.planner_widget from public, anon, authenticated;
+insert into public.planner_widget (id)
+select rtrim(translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/', '-_'), '=')
+ where not exists (select 1 from public.planner_widget);
+
+-- Schreiben kann nur ein Gerät, das einen Abgleich hat, und nur der, der zuerst da war. Schweigt der eine Stunde
+-- (beendet und neu gestartet), darf der nächste ran. false: Gerade schreibt ein anderer Abgleich.
+create or replace function public.planner_widget_put(p_space text, p_entries jsonb)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(jsonb_typeof(p_entries), '') <> 'array' then raise exception 'planner_too_many'; end if;
+  if jsonb_array_length(p_entries) > 200 or char_length(p_entries::text) > 60000 then raise exception 'planner_too_many'; end if;
+  if not exists (select 1 from public.planner_spaces where id = p_space) then raise exception 'planner_unknown_space'; end if;
+  update public.planner_widget set space_id = p_space, entries = p_entries, saved_at = now()
+   where space_id is null or space_id = p_space or saved_at < now() - interval '1 hour';
+  return found;
+end $$;
+
+-- Lesen kann nur, wer die geheime Kennung kennt (supabase/functions/widget-plan). Ändern lässt sich damit nichts.
+create or replace function public.planner_widget_get(p_id text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('saved', floor(extract(epoch from saved_at) * 1000), 'entries', entries)
+    from public.planner_widget where id = p_id;
+$$;
+
+-- ---------- Beenden und Rechte ----------
+
+-- Abgleich beenden: löscht alles dazu aus der Datenbank, auch die lesbare Liste für das Widget.
 create or replace function public.planner_delete(p_space text)
 returns void language sql security definer set search_path = '' as $$
+  update public.planner_widget set space_id = null, entries = '[]', saved_at = null where space_id = p_space;
   delete from public.planner_spaces where id = p_space;
 $$;
 
-revoke all on function public.planner_create(text), public.planner_sync(text, bigint, jsonb), public.planner_delete(text) from public, anon, authenticated;
-grant execute on function public.planner_create(text), public.planner_sync(text, bigint, jsonb), public.planner_delete(text) to anon;
+revoke all on function public.planner_create(text), public.planner_sync(text, bigint, jsonb), public.planner_delete(text),
+  public.planner_widget_put(text, jsonb), public.planner_widget_get(text) from public, anon, authenticated;
+grant execute on function public.planner_create(text), public.planner_sync(text, bigint, jsonb), public.planner_delete(text),
+  public.planner_widget_put(text, jsonb), public.planner_widget_get(text) to anon;
